@@ -30,7 +30,7 @@ import {
 } from '@/lib/sibling-order-helpers';
 import { requireAdminAuth } from '@/lib/admin-auth';
 import { resolveCsvBookSelection, CsvBookSelectionError, csvBookSpecs, readCsvRootRows, reconcileCsvRoot,
-  resolveCsvOriginalContext, updateExactCsvRow, csvRowDeclaresInnerVoice, assertCompleteCsvRootUnits,
+  resolveCsvOriginalContext, alreadyImportedCsvBooks, updateExactCsvRow, csvRowDeclaresInnerVoice, assertCompleteCsvRootUnits,
   readCsvItemBookSelections, validateCsvItemBookChoiceCoverage, resolveCsvRootItemSelections, csvItemBookChoiceKey,
   csvItemBookSpecs, resolveCsvOriginalItemContext, type CsvResolvedItemSelection, type CsvItemBookChoice, type CsvUnitDescriptor } from '@/lib/csv-book-selection';
 import { ADMIN_BODY_LIMITS, readBoundedRequestFormData, RequestBodyError } from '@/lib/request-body';
@@ -224,6 +224,7 @@ export async function POST(request: NextRequest) {
     const createdOrders: string[] = [];
     const siblingOrdersCreated: string[] = [];
     const pendingOrders: string[] = [];
+    const alreadyImportedOrders: string[] = [];
     const errors: Array<{ row: number; orderId: string | null; error: string }> = [];
     const w0Triggered: string[] = [];
     const w0Skipped: Array<{ orderId: string; reason: string }> = [];
@@ -305,6 +306,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Download customization per row (each row may be a different child)
+      const unrecognizedCustomization = 'Parse failed: customization format not recognized';
       const rowSpecs: Array<{
         rowNumber: number;
         orderItemId: string | null;
@@ -352,7 +354,7 @@ export async function POST(request: NextRequest) {
             const zipData = await downloadAndExtractCustomizationZip(customizationUrl);
             if (zipData) {
               specs = parseAmazonCustomization(zipData);
-              if (!specs) failure = 'Parse failed: customization format not recognized';
+              if (!specs) failure = unrecognizedCustomization;
             } else {
               failure = 'Download returned no data';
             }
@@ -415,6 +417,17 @@ export async function POST(request: NextRequest) {
             if (!resolved) throw new Error('Missing resolved CSV unit book');
             return { ...unit, lineItem: { ...unit.lineItem, bookSelection: resolved.tuple }, lineItems: sourceLineItems };
           });
+        }
+        if (selection && !overnightTest) {
+          const imported = alreadyImportedCsvBooks(members, amazonOrderId, units, selection,
+            rowSpecs.map(item => item.characterSpecs));
+          if (imported.length) {
+            if (rowSpecs.some(item => item.customizationFailure === unrecognizedCustomization)) {
+              throw new CsvBookSelectionError(unrecognizedCustomization);
+            }
+            alreadyImportedOrders.push(...imported);
+            continue;
+          }
         }
         const plan = reconcileCsvRoot(members, amazonOrderId, units, selection, itemSelections);
         units = plan.units; exactRows = plan.matches; placeholderOrderId = plan.placeholderOrderId;
@@ -737,6 +750,7 @@ export async function POST(request: NextRequest) {
         created_orders: createdOrders,
         sibling_orders_created: siblingOrdersCreated,
         pending_orders: pendingOrders,
+        already_imported_orders: alreadyImportedOrders,
         errors,
         w0_triggered: w0Triggered,
         w0_skipped: w0Skipped,

@@ -4,7 +4,7 @@ import { canonicalCsvCustomizationIdentity } from './csv-upload-helpers';
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { BookConfig } from '@/lib/books/types';
-import { collectOrderPathLikes, extractBookIdFromOrderPathLike, extractBookIdFromPathLike } from '@/lib/order-paths';
+import { collectOrderPathLikes, extractBookIdFromOrderPathLike, extractBookIdFromPathLike, extractManifestKey } from '@/lib/order-paths';
 import { calculateCharacterHash } from '@/lib/character-hash';
 
 export const CSV_INNER_VOICE_BOOK_ID = 'book-finding-our-inner-voice';
@@ -526,7 +526,7 @@ export function csvRowDeclaresInnerVoice(row: Row): boolean {
       .some(value => extractBookIdFromOrderPathLike(value) === CSV_INNER_VOICE_BOOK_ID ||
         extractBookIdFromPathLike(value) === CSV_INNER_VOICE_BOOK_ID));
 }
-function assertTuple(row: Row, selection: CsvItemBookTuple): void {
+function assertTuple(row: Row, selection: CsvItemBookTuple, allowW0ProductInfo = false): void {
   for (const item of carriers(row, true)) {
     for (const [fields, expected] of [[BOOK_FIELDS, selection.bookId], [FORMAT_FIELDS, selection.formatId],
       [VERSION_FIELDS, selection.configVersion]] as const) {
@@ -539,10 +539,15 @@ function assertTuple(row: Row, selection: CsvItemBookTuple): void {
   const info = row.product_info;
   const specs = row.book_specs;
   if (!record(info) || !record(specs)) fail('CSV row is missing its canonical frozen selection');
-  for (const item of [info, specs]) {
-    if (item.bookId !== selection.bookId || item.formatId !== selection.formatId || item.configVersion !== selection.configVersion) {
-      fail('CSV row is missing its canonical frozen selection');
-    }
+  const matchesTuple = (item: Row) => item.bookId === selection.bookId &&
+    item.formatId === selection.formatId && item.configVersion === selection.configVersion;
+  // W0 replaces single-book product_info with order details and freezes the tuple in print columns.
+  const hasW0ProductInfo = allowW0ProductInfo && text(row.one_manifest_url) &&
+    text(row.print_manifest_key) && row.print_manifest_key === extractManifestKey(row.one_manifest_url) &&
+    row.print_book_id === selection.bookId &&
+    row.print_format_id === selection.formatId && row.print_config_version === selection.configVersion;
+  if (!matchesTuple(specs) || (!matchesTuple(info) && !hasW0ProductInfo)) {
+    fail('CSV row is missing its canonical frozen selection');
   }
 }
 function assertCsvRootIdentity(row: Row, rootId: string, orderId: string): void {
@@ -848,7 +853,7 @@ export function reconcileCsvRoot(rows: Row[], rootId: string, submitted: CsvUnit
       unit = units.reduce((first, item) => item.orderId < first.orderId ? item : first);
       placeholderOrderId = rootId;
     } else {
-      if (!itemSelections) assertTuple(row, selection!);
+      if (!itemSelections) assertTuple(row, selection!, disposition === 'preserved');
       const candidates = units.filter(item => sameUnit(row, item));
       if (candidates.length !== 1) fail('CSV original line-item or quantity partition changed');
       unit = candidates[0];
@@ -889,6 +894,40 @@ export function reconcileCsvRoot(rows: Row[], rootId: string, submitted: CsvUnit
   if (new Set(units.map(unit => unit.orderId)).size !== units.length) fail('CSV final per-book identity collision');
   return { units, matches, placeholderOrderId, dispositions };
 }
+function originalCsvCharacterSpecs(existing: Row, orderId: string, parsed: Row | null): Row {
+  const original = existing.character_specs;
+  if (!record(original) || !Object.keys(original).length) fail('Missing original CSV character specs');
+  for (const key of ['characterSpecs', 'CharacterSpecs']) {
+    if (Object.hasOwn(existing, key) && !isDeepStrictEqual(existing[key], original)) fail('Conflicting original CSV character specs');
+  }
+  if (typeof existing.character_hash !== 'string' || existing.character_hash !== calculateCharacterHash(original, orderId)) {
+    fail('Invalid original CSV order-scoped character hash');
+  }
+  for (const key of ['characterHash']) {
+    if (Object.hasOwn(existing, key) && existing[key] !== existing.character_hash) fail('Conflicting original CSV character hash');
+  }
+  if (parsed && !isDeepStrictEqual(JSON.parse(JSON.stringify(parsed)), original)) fail('CSV customization differs from original character specs');
+  if (present(existing.dedication_text) && existing.dedication_text !== original.dedication) fail('Conflicting original CSV dedication');
+  return original;
+}
+
+/** Recognize a complete replay without granting write or dispatch authority. */
+export function alreadyImportedCsvBooks(rows: Row[], rootId: string, units: CsvUnitDescriptor[],
+  selection: CsvBookSelection, parsedSpecs: (Row | null)[]): string[] {
+  if (!rows.length || rows.length !== units.length || rows.some(row => !text(row.one_manifest_url))) {
+    return [];
+  }
+  const version = record(rows[0].book_specs) ? rows[0].book_specs.configVersion : undefined;
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 2) return [];
+  const plan = reconcileCsvRoot(rows, rootId, units, { ...selection, configVersion: version }, undefined,
+    { existingMemberPolicy: 'inspect-preserved' });
+  if (!plan.units.every(unit => plan.dispositions.get(unit.orderId) === 'preserved')) return [];
+  return plan.units.map((unit, index) => {
+    originalCsvCharacterSpecs(plan.matches.get(unit.orderId)!, unit.orderId, parsedSpecs[index]);
+    return unit.orderId;
+  });
+}
+
 export async function resolveCsvOriginalContext(selection: CsvBookSelection, unit: CsvUnitDescriptor, existing: Row | undefined,
   parsed: Row | null, rootId: string, bindPlaceholder = false): Promise<{ specs: Row; hash: string }> {
   const config = selectedConfigs.get(selection);
@@ -898,21 +937,7 @@ export async function resolveCsvOriginalContext(selection: CsvBookSelection, uni
   if (bindPlaceholder && (!existing || unit.orderId !== rootId || !isPurePlaceholder(existing, rootId))) fail('Invalid CSV placeholder binding decision');
   if (bindPlaceholder) assertInitial(existing!, rootId, rootId);
   const placeholder = bindPlaceholder;
-  if (existing && !placeholder) {
-    const original = existing.character_specs;
-    if (!record(original) || !Object.keys(original).length) fail('Missing original CSV character specs');
-    for (const key of ['characterSpecs', 'CharacterSpecs']) {
-      if (Object.hasOwn(existing, key) && !isDeepStrictEqual(existing[key], original)) fail('Conflicting original CSV character specs');
-    }
-    if (typeof existing.character_hash !== 'string' || existing.character_hash !== calculateCharacterHash(original, unit.orderId)) {
-      fail('Invalid original CSV order-scoped character hash');
-    }
-    for (const key of ['characterHash']) {
-      if (Object.hasOwn(existing, key) && existing[key] !== existing.character_hash) fail('Conflicting original CSV character hash');
-    }
-    if (parsed && !isDeepStrictEqual(JSON.parse(JSON.stringify(parsed)), original)) fail('CSV customization differs from original character specs');
-    specs = original;
-  }
+  if (existing && !placeholder) specs = originalCsvCharacterSpecs(existing, unit.orderId, parsed);
   if (!record(specs) || !Object.keys(specs).length || !text(specs.childName) || !present(specs.age)) fail('Missing CSV character customization');
   const dedicationText = specs.dedication;
   if (present(dedicationText) && typeof dedicationText !== 'string') fail('Malformed CSV dedication');

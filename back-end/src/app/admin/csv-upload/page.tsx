@@ -10,6 +10,7 @@ interface UploadResult {
   summary: { total_rows: number; matched: number; created: number; pending: number; errors: number };
   details: {
     matched_orders: string[]; created_orders: string[]; pending_orders: string[];
+    already_imported_orders?: string[];
     w0_triggered?: string[]; w0_skipped?: Array<{ orderId: string; reason: string }>;
     errors: Array<{ row: number; orderId: string | null; error: string }>;
   };
@@ -28,6 +29,7 @@ function isUploadResult(value: unknown): value is UploadResult {
     ['matched_orders', 'created_orders', 'pending_orders'].every(key => strings(details[key])) &&
     Array.isArray(details.errors) && details.errors.every(item => record(item) && count(item.row) &&
       (item.orderId === null || typeof item.orderId === 'string') && typeof item.error === 'string') &&
+    (details.already_imported_orders === undefined || strings(details.already_imported_orders)) &&
     (details.w0_triggered === undefined || strings(details.w0_triggered)) &&
     (details.w0_skipped === undefined || (Array.isArray(details.w0_skipped) && details.w0_skipped.every(item =>
       record(item) && typeof item.orderId === 'string' && typeof item.reason === 'string'))) &&
@@ -100,13 +102,14 @@ export default function CsvUploadPage() {
       if (sequence === requestSequence.current) { inFlight.current = false; setUploading(false); controller.current = null; }
     }
   };
+  const alreadyImported = result?.details.already_imported_orders ?? [];
   const orderIds = result ? [...new Set([...result.details.created_orders, ...result.details.matched_orders, ...result.details.pending_orders])] : [];
   return <div className="min-h-screen bg-gray-50"><main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8 [overflow-wrap:anywhere]">
     <div className="mb-8 flex flex-wrap items-start justify-between gap-4"><div>
       <h1 className="text-3xl font-bold text-gray-900">CSV Upload</h1>
       <p className="mt-2 text-gray-600">Import an Amazon order report. The book is identified from its SKU or ASIN.</p>
     </div><Link href="/" className="text-sm text-gray-600 hover:text-gray-900">← Back to Home</Link></div>
-    <p role="status" aria-live="polite" className="sr-only">{uploading ? `Uploading ${submission?.file.name}` : result ? `CSV intake finished with ${result.summary.errors} row errors.` : ''}</p>
+    <p role="status" aria-live="polite" className="sr-only">{uploading ? `Uploading ${submission?.file.name}` : result ? `CSV intake finished. ${alreadyImported.length} already imported. ${result.summary.errors} rows need attention.` : ''}</p>
     {!result && <section aria-label="Upload an order report" className="mb-6 rounded-lg bg-white p-6 shadow-md sm:p-8">
       <p className="mb-5 text-sm text-gray-700">Recognized Finding Our Inner Voice orders use the current published edition. Unrecognized listings need correction before import.</p>
       <label className="mb-2 flex items-start gap-3 text-sm font-medium text-gray-900"><input type="checkbox" checked={workflowTest} disabled={uploading} aria-describedby="workflow-test-help"
@@ -126,10 +129,17 @@ export default function CsvUploadPage() {
     </section>}
     {result && <section className="space-y-5 rounded-lg bg-white p-6 shadow-md">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 ref={resultsHeading} tabIndex={-1} className="text-xl font-semibold text-gray-900">Upload Results</h2><button type="button" onClick={reset} className="text-sm text-gray-700">Upload Another File</button></div>
-      <p className="text-sm text-gray-700">{submission?.file.name} · {result.selection.title} · Amazon · v{result.selection.configVersion}</p>
+      <p className="text-sm text-gray-700">{submission?.file.name} · {result.selection.title} · Amazon{orderIds.length > 0 && ` · Intake edition v${result.selection.configVersion}`}</p>
       {submission?.workflowTest && result.summary.created > 0 && <p className="text-sm text-gray-700">Workflow test · Customer messages suppressed · Printing requires separate approval</p>}
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">{([['Rows', result.summary.total_rows], ['Created', result.summary.created], ['Updated', result.summary.matched], ['Pending', result.summary.pending], ['Errors', result.summary.errors]] as const).map(([label, count]) => <div key={label} className="rounded-md bg-gray-50 p-3"><dt className="text-sm text-gray-600">{label}</dt><dd className="text-2xl font-semibold text-gray-900">{count}</dd></div>)}</dl>
       {!!result.details.w0_triggered?.length && <p className="flex gap-2 text-sm text-green-800"><CheckCircle aria-hidden="true" className="h-5 w-5 shrink-0" />W0 started for {result.details.w0_triggered.length} order(s). It creates the 1-manifest before W2A is routed.</p>}
+      {alreadyImported.length > 0 && <div className="rounded-md bg-slate-50 p-4 text-sm text-slate-800">
+        <h3 className="font-medium">Already imported ({alreadyImported.length})</h3>
+        <p className="mt-1">These orders are already in the system. No action is needed for this upload.</p>
+        <ul className="mt-2 space-y-2">{alreadyImported.map(id => <li key={id}>
+          <Link href={`/orders/${encodeURIComponent(id)}`} className="text-blue-700 underline">{id}</Link>
+        </li>)}</ul>
+      </div>}
       {!!result.details.errors.length && <div role="alert" className="rounded-md bg-red-50 p-4 text-sm text-red-800"><h3 className="font-medium">Rows needing attention</h3><ul className="mt-2 space-y-2">{result.details.errors.map((item, index) => <li key={index}>Row {item.row}{item.orderId ? ` · ${item.orderId}` : ''}: {item.error}</li>)}</ul></div>}
       {!!result.details.w0_skipped?.length && <div role="alert" className="rounded-md bg-amber-50 p-4 text-sm text-amber-900"><h3 className="font-medium">W0 handoffs needing attention</h3><ul className="mt-2 space-y-2">{result.details.w0_skipped.map((item, index) => <li key={index}>{item.orderId}: {item.reason}</li>)}</ul></div>}
       {!!orderIds.length && <div><h3 className="font-medium text-gray-900">Orders</h3><ul className="mt-2 space-y-2">{orderIds.map(id => <li key={id}><Link href={`/orders/${encodeURIComponent(id)}`} className="text-blue-700 underline">{id}</Link></li>)}</ul></div>}

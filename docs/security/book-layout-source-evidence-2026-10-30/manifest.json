@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "6839d4a71da421b7ecfd0cca0dccc43c1fc6403f922d7fefd10d9a13c148c36e",
+  "sourceSnapshotSha256": "37c82e1a732fe432c66f6eb76aca7bd4df985949616f94d9309faa36ff7603ca",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -647,7 +647,7 @@
     {
       "path": "back-end/scripts/test-admin-workflow-csv.ts",
       "kind": "source",
-      "sha256": "5267a4d43ec5f1c09732fb26806290e5b435c8743046bc7cd41da5897c73364e"
+      "sha256": "5851a4e16d0b1fdc8d60815aa0924fe5075ab713d93a1f68ecbc11b87c1413af"
     },
     {
       "path": "back-end/scripts/test-admin-workflow-print-service.ts",
@@ -1077,7 +1077,7 @@
     {
       "path": "back-end/src/app/admin/csv-upload/page.tsx",
       "kind": "source",
-      "sha256": "3cd7f778aa8a14c08ca4473ed00a3262c6c55a5411c1958f9e93ca2a15b81421"
+      "sha256": "a52a588fa0c83d7f3d5f113cbe660c3cd7920d496251510c15e628f5271f0d8b"
     },
     {
       "path": "back-end/src/app/admin/w2a-recovery/page.tsx",
@@ -1097,7 +1097,7 @@
     {
       "path": "back-end/src/app/api/admin/amazon-orders/upload-csv/route.ts",
       "kind": "source",
-      "sha256": "8bd2509cecd27497f0e583f910c68c749a9d2830a64d1ae57c09e6e324e09d5c"
+      "sha256": "2d1c02ab251d1fbd4d2e38e1caeaab84c003b2ac822192503f3859ecbfb4dce8"
     },
     {
       "path": "back-end/src/app/api/admin/gelato-print/route.ts",
@@ -1797,7 +1797,7 @@
     {
       "path": "back-end/src/lib/csv-book-selection.ts",
       "kind": "source",
-      "sha256": "2b9956ced333046ce61200130dd5634f9e77d11a3cfe52dc19aa7b18d825bf05"
+      "sha256": "f9670b1906b7717723ec407ae34f055eeea1ac0db7b7d74d0a19c712bf8a0199"
     },
     {
       "path": "back-end/src/lib/csv-upload-helpers.ts",
