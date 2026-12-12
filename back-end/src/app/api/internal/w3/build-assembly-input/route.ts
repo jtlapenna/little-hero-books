@@ -129,6 +129,7 @@ export async function buildW3AssemblyInputResponse(
     loadManifest?: LoadManifestForW3;
     defaultBackendUrl?: string;
     normalizePoseScale?: NormalizePoseScaleFn;
+    deferPoseScale?: boolean;
     signal?: AbortSignal;
     lookupOrderRow?: (orderId: string, rawBody: JsonRecord) => Promise<W3ReplayGuardOrderRow | null>;
     instrumentAssemblyJob?: (
@@ -145,6 +146,7 @@ export async function buildW3AssemblyInputResponse(
   const result = await buildW3AssemblyInput(body, {
     loadManifest: options.loadManifest ?? downloadManifest,
     defaultBackendUrl: options.defaultBackendUrl,
+    deferPoseScale: options.deferPoseScale,
     normalizePoseScale: input => {
       options.signal?.throwIfAborted();
       return normalizePoseScale(input);
@@ -176,7 +178,7 @@ export async function buildW3AssemblyInputResponse(
       options.signal?.throwIfAborted();
       workflowFields = options.instrumentAssemblyJob
         ? await options.instrumentAssemblyJob(payload, body)
-        : await claimAndStartW3AssemblyJob({ ...payload, claimedAt });
+        : await claimAndStartW3AssemblyJob({ ...payload, claimedAt, orderDbId: orderRow?.id });
       return !workflowFields.workflowSkipped;
     },
   });
@@ -228,6 +230,7 @@ export async function POST(request: NextRequest) {
     const response = await buildW3AssemblyInputResponse(body, {
       defaultBackendUrl: request.nextUrl.origin,
       signal: request.signal,
+      deferPoseScale: request.nextUrl.searchParams.get('poseScale') === 'per-pose',
     });
     return NextResponse.json(response);
   } catch (error: unknown) {

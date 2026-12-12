@@ -1,5 +1,6 @@
 'use client';
 
+import { claimTime } from '@/lib/w2a-execution-failure';
 import { Suspense, startTransition, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -231,10 +232,6 @@ type WorkflowWatchdogRunResponse = {
   error?: string;
 };
 
-type WorkflowCancelJobResponse = {
-  success?: boolean;
-  error?: string;
-};
 
 const STAGE_OPTIONS = [
   { value: '', label: 'All stages' },
@@ -269,17 +266,15 @@ const WORKFLOW_LINKS = [
 ];
 
 function formatTimestamp(value: string | null): string {
-  if (!value) {
-    return 'N/A';
-  }
-  return new Date(value).toLocaleString();
+  const timestamp = claimTime(value);
+  return timestamp ? new Date(timestamp).toLocaleString() : 'N/A';
 }
 
 function formatRelativeAge(value: string | null): string {
   if (!value) {
     return 'N/A';
   }
-  const timestamp = Date.parse(value);
+  const timestamp = Date.parse(claimTime(value) ?? '');
   if (!Number.isFinite(timestamp)) {
     return 'N/A';
   }
@@ -296,7 +291,7 @@ function getAgeMinutes(value: string | null): number | null {
   if (!value) {
     return null;
   }
-  const timestamp = Date.parse(value);
+  const timestamp = Date.parse(claimTime(value) ?? '');
   if (!Number.isFinite(timestamp)) {
     return null;
   }
@@ -476,7 +471,7 @@ function deriveJobDiagnosis(job: WorkflowJobListItem | WorkflowInspectionJob): J
   const duplicateSkipped = eventTypes.includes('duplicate-trigger-skipped');
   const referenceTime = getActiveReferenceTimestamp(job);
   const referenceAge = formatRelativeAge(referenceTime);
-  const referenceMs = referenceTime ? Date.parse(referenceTime) : NaN;
+  const referenceMs = referenceTime ? Date.parse(claimTime(referenceTime) ?? '') : NaN;
   const ageMinutes = Number.isFinite(referenceMs)
     ? Math.max(0, Math.floor((Date.now() - referenceMs) / 1000 / 60))
     : null;
@@ -539,7 +534,7 @@ function deriveJobDiagnosis(job: WorkflowJobListItem | WorkflowInspectionJob): J
         detail:
           `This ${job.stage} job has been ${job.status} for ${referenceAge} and still has no provider request ID.` +
           (duplicateSkipped ? ' Later reruns were skipped because this active job still exists.' : ''),
-        recommendation: 'Cancel the stale active job, then queue a fresh run.',
+        recommendation: job.stage === 'W3' ? 'Verify the W3 run stopped, then retry assembly with the existing images.' : 'Cancel the stale active job, then queue a fresh run.',
         blocking: true,
       };
     }
@@ -673,7 +668,8 @@ function deriveInspectionDiagnosis(inspectedOrder: WorkflowInspection | null): I
     canRecoverW3:
       diagnosis.blocking &&
       job.stage === 'W3' &&
-      Boolean(inspectedOrder.orderRow?.orderId),
+      inspectedOrder.orderRow?.currentWorkflow === '3' &&
+      inspectedOrder.orderRow?.executionStatus === 'processing',
   };
 }
 
@@ -980,20 +976,6 @@ function WorkflowJobsPageContent() {
 
     setRecoveringJobId(inspectionDiagnosis.jobId);
     try {
-      const cancelResponse = await fetch(`/api/admin/workflow-jobs/${inspectionDiagnosis.jobId}/cancel`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          reason: 'workflow jobs console manual recovery: stale W3 job blocked rerun',
-        }),
-      });
-      const cancelPayload = (await cancelResponse.json()) as WorkflowCancelJobResponse;
-      if (!cancelResponse.ok || !cancelPayload.success) {
-        throw new Error(cancelPayload.error || 'Failed to cancel the stale W3 job');
-      }
-
       const regenerateResponse = await fetch(
         `/api/admin/orders/${encodeURIComponent(inspectedOrder.orderRow.orderId)}/regenerate-3`,
         {
@@ -1003,13 +985,13 @@ function WorkflowJobsPageContent() {
           },
           body: JSON.stringify({
             regeneration_instructions:
-              'Triggered from Workflow Jobs Console after canceling a stale active W3 job',
+              'Retried from Workflow Jobs Console',
           }),
         },
       );
       const regeneratePayload = (await regenerateResponse.json()) as { success?: boolean; error?: string };
       if (!regenerateResponse.ok || !regeneratePayload.success) {
-        throw new Error(regeneratePayload.error || 'Canceled the stale job, but failed to queue a fresh W3 run');
+        throw new Error(regeneratePayload.error || 'Could not verify the stopped W3 run and queue assembly');
       }
 
       await Promise.all([
@@ -1023,7 +1005,7 @@ function WorkflowJobsPageContent() {
       setBanner({
         tone: 'info',
         message:
-          `Canceled stuck W3 job ${inspectionDiagnosis.jobId} and queued a fresh W3 run. ` +
+          'Queued W3 assembly with the existing images. ' +
           'If your router is manual, run it once more so the new W3 job gets picked up.',
       });
     } catch (error) {

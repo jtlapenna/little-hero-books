@@ -868,7 +868,7 @@
     {
       "parameters": {
         "language": "javaScript",
-        "jsCode": "// The native HTTP node owns the long-running backend request.\nreturn $input.all().filter(item => item.json.workflowSkipped !== true);",
+        "jsCode": "const input = $('Fetch Repo W3 Assembly Input').first().json;\nconst count = input.poseScaleTasks.length;\nif (count > 0) {\n  const items = $input.all().map(item => item.json);\n  const indexes = new Set(items.map(item => item.index));\n  if (items.length !== count || items.some(item => item.success !== true) ||\n      input.poseScaleTasks.some((_, index) => !indexes.has(index))) {\n    throw new Error('W3 pose normalization did not complete for every pose');\n  }\n}\nconst {poseScaleTasks, ...assemblyInput} = input;\nreturn [{json:assemblyInput}];",
         "mode": "runOnceForAllItems"
       },
       "id": "1e571512-0fb2-4ac8-88a1-7a11df68ad06",
@@ -1019,7 +1019,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://admin.littleherolabs.com/api/internal/w3/build-assembly-input",
+        "url": "https://admin.littleherolabs.com/api/internal/w3/build-assembly-input?poseScale=per-pose",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -1035,8 +1035,16 @@
         "body": "={{ JSON.stringify($json.body ?? $json) }}",
         "options": {
           "timeout": 240000,
-          "response": { "response": { "responseFormat": "json" } },
-          "redirect": { "redirect": { "followRedirects": false } }
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
         },
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth"
@@ -1048,6 +1056,116 @@
       "position": [
         1640,
         1952
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__LHL_BACKEND_HEADER_AUTH_CREDENTIAL_ID__",
+          "name": "LHL backend API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "const input = $input.first().json;\nif (input.workflowSkipped === true) return [];\nif (!Array.isArray(input.poseScaleTasks)) throw new Error('W3 pose worklist missing from assembly input');\nif (input.poseScaleTasks.length === 0) return [{json:{hasPoseTask:false}}];\nif (!Number.isSafeInteger(input.workflowJobId) || !Number.isSafeInteger(input.workflowAttemptId)) throw new Error('W3 pose worklist has no active attempt');\nreturn input.poseScaleTasks.map((_, index) => ({json:{hasPoseTask:true,jobId:input.workflowJobId,attemptId:input.workflowAttemptId,index}}));",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "1a7d5eb1-4b47-4d42-9f26-a46fbafea801",
+      "name": "Prepare W3 Pose Tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        1770
+      ]
+    },
+    {
+      "id": "1a7d5eb1-4b47-4d42-9f26-a46fbafea802",
+      "name": "W3 Has Pose Tasks?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        1770
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "1a7d5eb1-4b47-4d42-9f26-a46fbafea804",
+              "leftValue": "={{ $json.hasPoseTask }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "1a7d5eb1-4b47-4d42-9f26-a46fbafea805",
+      "name": "Process W3 Poses Sequentially",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2180,
+        1660
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://admin.littleherolabs.com/api/internal/w3/normalize-pose",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({jobId:$json.jobId,attemptId:$json.attemptId,index:$json.index}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "1a7d5eb1-4b47-4d42-9f26-a46fbafea803",
+      "name": "Normalize One W3 Pose",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2370,
+        1740
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -1699,7 +1817,65 @@
       "main": [
         [
           {
+            "node": "Prepare W3 Pose Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare W3 Pose Tasks": {
+      "main": [
+        [
+          {
+            "node": "W3 Has Pose Tasks?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W3 Has Pose Tasks?": {
+      "main": [
+        [
+          {
+            "node": "Process W3 Poses Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Extract Manifest URL (3)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process W3 Poses Sequentially": {
+      "main": [
+        [
+          {
+            "node": "Extract Manifest URL (3)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize One W3 Pose",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize One W3 Pose": {
+      "main": [
+        [
+          {
+            "node": "Process W3 Poses Sequentially",
             "type": "main",
             "index": 0
           }

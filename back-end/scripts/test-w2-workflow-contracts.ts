@@ -994,7 +994,7 @@ async function main(): Promise<void> {
     w3IdempotencyCode.includes("return $input.all();") &&
       !w3IdempotencyCode.includes("getWorkflowStaticData") &&
       w3Native.type === "n8n-nodes-base.httpRequest" &&
-      w3Native.parameters?.url === "https://admin.littleherolabs.com/api/internal/w3/build-assembly-input" &&
+      w3Native.parameters?.url === "https://admin.littleherolabs.com/api/internal/w3/build-assembly-input?poseScale=per-pose" &&
       String(w3Native.parameters?.body).includes("$json.body ?? $json") &&
       w3Native.parameters?.genericAuthType === "httpHeaderAuth" &&
       Number((w3Native.parameters?.options as Record<string, unknown>)?.timeout) > 60_000 &&
@@ -1004,10 +1004,32 @@ async function main(): Promise<void> {
     "W3 HTTP transport should own the request timeout, with only a local skip check in the Code node",
   );
   strictAssert.match(JSON.stringify(w3Workflow.connections?.['Idempotency Check']), /Fetch Repo W3 Assembly Input/);
-  strictAssert.match(JSON.stringify(w3Workflow.connections?.['Fetch Repo W3 Assembly Input']), /Extract Manifest URL/);
-  const filter = new Function('$input', w3ExtractAssemblyInputCode);
-  const accepted = { json: { success: true } };
-  strictAssert.deepEqual(filter({all: () => [accepted, {json:{workflowSkipped:true}}]}), [accepted]);
+  const poseHttp = getNode(w3Workflow, 'Normalize One W3 Pose');
+  strictAssert.equal(poseHttp.type, 'n8n-nodes-base.httpRequest');
+  strictAssert.equal(poseHttp.parameters?.url, 'https://admin.littleherolabs.com/api/internal/w3/normalize-pose');
+  strictAssert.equal(poseHttp.parameters?.genericAuthType, 'httpHeaderAuth');
+  strictAssert.match(JSON.stringify(w3Workflow.connections?.['Fetch Repo W3 Assembly Input']), /Prepare W3 Pose Tasks/);
+  const loop = getNode(w3Workflow, 'Process W3 Poses Sequentially');
+  strictAssert.equal(loop.type, 'n8n-nodes-base.splitInBatches');
+  strictAssert.equal(loop.parameters?.batchSize, 1);
+  strictAssert.match(JSON.stringify(w3Workflow.connections?.['W3 Has Pose Tasks?']), /Process W3 Poses Sequentially.*Extract Manifest URL/);
+  strictAssert.match(JSON.stringify(w3Workflow.connections?.['Process W3 Poses Sequentially']), /Extract Manifest URL.*Normalize One W3 Pose/);
+  strictAssert.match(JSON.stringify(w3Workflow.connections?.['Normalize One W3 Pose']), /Process W3 Poses Sequentially/);
+  const fanOut = new Function('$input', getCode(w3Workflow, 'Prepare W3 Pose Tasks'));
+  const collect = new Function('$input', '$', w3ExtractAssemblyInputCode);
+  const assembly = {success:true, workflowJobId:12, workflowAttemptId:34, poseScaleTasks:[{poseNumber:1},{poseNumber:2}]};
+  const tasks = fanOut({first:() => ({json:assembly})});
+  strictAssert.deepEqual(tasks.map((task: {json:{index:number}}) => task.json.index), [0,1]);
+  strictAssert.deepEqual(fanOut({first:() => ({json:{workflowSkipped:true}})}), []);
+  strictAssert.throws(() => fanOut({first:() => ({json:{success:true}})}), /worklist missing/);
+  const results = tasks.map((task: {json:{index:number}}) => ({json:{success:true,index:task.json.index}}));
+  const original = () => ({first:() => ({json:assembly})});
+  strictAssert.deepEqual(collect({all:() => results}, original),
+    [{json:{success:true,workflowJobId:12,workflowAttemptId:34}}]);
+  strictAssert.throws(() => collect({all:() => [results[0],results[0]]}, original), /every pose/);
+  strictAssert.throws(() => collect({all:() => [results[0]]}, original), /every pose/);
+  strictAssert.deepEqual(collect({all:() => []}, () => ({first:() => ({json:{success:true,poseScaleTasks:[]}})})),
+    [{json:{success:true}}]);
 
   const row = {id: 40, orderId:'FIXTURE-ASSEMBLY', execution_status:'processing', current_workflow:'3',
     started_at:'2026-11-19 19:18:53.066', manifest_2b_url:'saved-2b'};
@@ -1041,6 +1063,35 @@ async function main(): Promise<void> {
   strictAssert.equal(writes[0].started_at,null);
   strictAssert.match(String(writes[0].error_message), /timed out/);
   strictAssert.equal('manifest_2b_url' in writes[0],false);
+  const resourceFailure = {...execution, data:{resultData:{...execution.data.resultData,
+    error:{message:'Service unavailable', description:'A Worker script exceeded its resource limits'}}}};
+  let jobClosed = false;
+  strictAssert.equal(await reconcileStoppedW3Claim(row, {
+    ...ports, read:async () => resourceFailure, hasBlockingAssemblyJob:async () => !jobClosed,
+    closeStoppedAssemblyJob:async (orderId, start, failure) => {
+      strictAssert.equal(orderId,row.orderId);
+      strictAssert.equal(start,'2026-11-19T19:18:53.066000Z');
+      strictAssert.equal(failure.executionId,'88');
+      strictAssert.match(failure.message,/Cloudflare Worker resource limit/);
+      jobClosed = true;
+      return true;
+    },
+  }),true);
+  strictAssert.equal(jobClosed,true);
+  strictAssert.match(String(writes[1].error_message), /Cloudflare Worker resource limit/);
+  strictAssert.equal(await reconcileStoppedW3Claim(row,{
+    ...ports, closeStoppedAssemblyJob:async () => false,
+  }),false);
+  strictAssert.equal(await reconcileStoppedW3Claim(row,{
+    ...ports, now:() => Date.parse(entry.stoppedAt) + 1000,
+  }),false);
+  const uncertainPublication = {...execution, data:{resultData:{...execution.data.resultData,
+    runData:{...execution.data.resultData.runData, 'Complete Workflow Job (3)':[{}]}}}};
+  strictAssert.equal(await reconcileStoppedW3Claim(row,{
+    ...ports, read:async () => uncertainPublication,
+    closeStoppedAssemblyJob:async () => { throw Error('must not release an uncertain publication'); },
+  }),false);
+
 
   assert(
     w3GetReadyConnections.includes('"node":"Load Canonical Assets"') &&

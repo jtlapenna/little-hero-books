@@ -24,7 +24,7 @@ import { loadBundledBookConfig } from '@/lib/books/load-book-config';
 import { resolvePagePlan } from '@/lib/books/resolve-page-plan';
 import type {
   NormalizePoseScaleFn,
-  NormalizePoseScaleResult,
+  NormalizePoseScaleInput,
 } from '@/lib/pose-scale-normalization';
 
 type JsonRecord = Record<string, unknown>;
@@ -81,12 +81,14 @@ export interface BuildW3AssemblyInputResult extends BookSnapshotFields {
   orderDetails: JsonRecord;
   publicR2Url: string | null;
   marketplace_id: string | null;
+  poseScaleTasks?: NormalizePoseScaleInput[];
 }
 
 export interface BuildW3AssemblyInputOptions {
   loadManifest: LoadManifestForW3;
   defaultBackendUrl?: string;
   normalizePoseScale?: NormalizePoseScaleFn;
+  deferPoseScale?: boolean;
   beforeNormalize?: (input: BuildW3AssemblyInputResult) => Promise<boolean>;
 }
 
@@ -570,108 +572,42 @@ function deriveBookState(
   };
 }
 
-async function normalizeBgRemovedPoses(
+function buildPoseScaleTasks(
   manifest2b: ManifestRecord,
   requiredPoseNumbers: number[],
   bookId: string,
-  normalizePoseScale?: NormalizePoseScaleFn,
-  referenceKeys?: Record<string, string>,
-): Promise<void> {
-  if (!normalizePoseScale) {
-    return;
-  }
-
-  const requiredPoseSet = new Set(requiredPoseNumbers);
-  const uniqueEntries = new Map<number, JsonRecord>();
+  referenceKeys: Record<string, string> | undefined,
+  coverCharacterHash: string | null,
+): NormalizePoseScaleInput[] {
+  const required = new Set(requiredPoseNumbers);
+  const tasks = new Map<number, NormalizePoseScaleInput>();
 
   for (const entry of manifest2b.entries) {
     const poseNumber = toInteger(entry.poseNumber);
-    const bgRemovedKey = toTrimmedString(entry.bgRemovedKey);
-    if (
-      poseNumber === null ||
-      !requiredPoseSet.has(poseNumber) ||
-      !bgRemovedKey ||
-      uniqueEntries.has(poseNumber)
-    ) {
-      continue;
-    }
-    uniqueEntries.set(poseNumber, entry);
+    const imageKey = toTrimmedString(entry.bgRemovedKey);
+    if (poseNumber === null || !required.has(poseNumber) || !imageKey || tasks.has(poseNumber)) continue;
+    tasks.set(poseNumber, {
+      imageKey, poseNumber, bookId, referenceKey: referenceKeys?.[String(poseNumber)],
+      characterHash: toTrimmedString(entry.characterHash), mode: 'strict',
+    });
   }
 
-  for (const [poseNumber, entry] of uniqueEntries.entries()) {
-    const bgRemovedKey = toTrimmedString(entry.bgRemovedKey);
-    if (!bgRemovedKey) {
-      continue;
-    }
-
-    let result: NormalizePoseScaleResult;
-    try {
-      result = await normalizePoseScale({
-        imageKey: bgRemovedKey,
-        poseNumber,
-        bookId,
-        referenceKey: referenceKeys?.[String(poseNumber)],
-        characterHash: toTrimmedString(entry.characterHash),
-        mode: 'strict',
-      });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(
-        `W3 pose normalization failed for pose ${poseNumber} (${bgRemovedKey}): ${message}`,
-      );
-    }
-
-    if (!result.sourceBBoxFound) {
-      throw new Error(
-        `W3 pose normalization found no character bbox for pose ${poseNumber} (${bgRemovedKey})`,
-      );
-    }
-    if (!result.referenceBBoxFound) {
-      throw new Error(
-        `W3 pose normalization found no reference bbox for pose ${poseNumber} (${result.refKey})`,
-      );
+  const result = [...tasks.values()];
+  if (coverCharacterHash) {
+    const imageKey = buildBgRemovedPoseAssetKey(coverCharacterHash, 0, bookId);
+    if (tasks.get(0)?.imageKey !== imageKey) {
+      result.push({ imageKey, poseNumber: 0, bookId, referenceKey: referenceKeys?.['0'],
+        characterHash: coverCharacterHash, mode: 'strict' });
     }
   }
+  return result;
 }
 
-async function normalizeCoverPose00(
-  characterHash: string | null | undefined,
-  bookId: string,
-  normalizePoseScale?: NormalizePoseScaleFn,
-  referenceKeys?: Record<string, string>,
-): Promise<void> {
-  if (!normalizePoseScale || !characterHash) {
-    return;
-  }
-
-  const imageKey = buildBgRemovedPoseAssetKey(characterHash, 0, bookId);
-
-  let result: NormalizePoseScaleResult;
-  try {
-    result = await normalizePoseScale({
-      imageKey,
-      poseNumber: 0,
-      bookId,
-      referenceKey: referenceKeys?.['0'],
-      characterHash,
-      mode: 'strict',
-    });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `W3 cover pose normalization failed for pose 00 (${imageKey}): ${message}`,
-    );
-  }
-
-  if (!result.sourceBBoxFound) {
-    throw new Error(
-      `W3 cover pose normalization found no character bbox for pose 00 (${imageKey})`,
-    );
-  }
-  if (!result.referenceBBoxFound) {
-    throw new Error(
-      `W3 cover pose normalization found no reference bbox for pose 00 (${result.refKey})`,
-    );
+export async function normalizeW3PoseTask(task: NormalizePoseScaleInput, normalize: NormalizePoseScaleFn): Promise<void> {
+  const result = await normalize(task);
+  if (!result.sourceBBoxFound || !result.referenceBBoxFound) {
+    const missing = result.sourceBBoxFound ? 'reference' : 'character';
+    throw Error(`W3 pose normalization found no ${missing} bbox for pose ${task.poseNumber} (${task.imageKey})`);
   }
 }
 
@@ -1227,20 +1163,21 @@ export async function buildW3AssemblyInput(
     ),
     marketplace_id: bookState.marketplace_id,
   };
-  if (!options.beforeNormalize || await options.beforeNormalize(result)) {
-    await normalizeBgRemovedPoses(
-      loaded2B.manifest,
-      bookState.requiredPoseNumbers,
-      bookState.bookId,
-      options.normalizePoseScale,
-      referenceKeys,
-    );
-    if (usedZero) await normalizeCoverPose00(
-      identity.characterHash,
-      bookState.bookId,
-      options.normalizePoseScale,
-      referenceKeys,
-    );
+  const tasks = options.deferPoseScale || options.normalizePoseScale
+    ? buildPoseScaleTasks(loaded2B.manifest, bookState.requiredPoseNumbers, bookState.bookId, referenceKeys,
+        usedZero ? identity.characterHash : null)
+    : [];
+  if (options.deferPoseScale) result.poseScaleTasks = tasks;
+  if ((!options.beforeNormalize || await options.beforeNormalize(result)) && !options.deferPoseScale && options.normalizePoseScale) {
+    for (const task of tasks) {
+      try {
+        await normalizeW3PoseTask(task, options.normalizePoseScale);
+      } catch (error) {
+        const pose = String(task.poseNumber).padStart(2, '0');
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`W3 normalization failed for pose ${pose} (${task.imageKey}): ${message}`, { cause: error });
+      }
+    }
   }
   return result;
 }
