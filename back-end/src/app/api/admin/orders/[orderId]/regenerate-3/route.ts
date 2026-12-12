@@ -1,5 +1,6 @@
-import { findExactPreviewOrder } from '@/lib/customer-preview-access';
-import { reconcileStoppedW3Claim } from '@/lib/w3-claim-recovery';
+import { requireAdminAuth } from '@/lib/admin-auth';
+import { canonicalPreviewOrderId, findExactPreviewOrder } from '@/lib/customer-preview-access';
+import { hasActiveW3AssemblyJob, reconcileStoppedW3Claim } from '@/lib/w3-claim-recovery';
 import { assertBookReviewOwnership, invalidateBookReview, BookReviewConflict } from '@/lib/book-review-invalidation';
 import { NextRequest, NextResponse } from 'next/server';
 import { downloadManifest } from '@/lib/r2-service';
@@ -28,22 +29,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
-  // Allow same-origin requests (internal admin page) without auth
-  const origin = request.headers.get('origin');
-  const referer = request.headers.get('referer');
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || '';
-  const isSameOrigin = !origin || 
-                       origin?.includes(siteUrl) || 
-                       referer?.includes(siteUrl) ||
-                       origin?.includes('littleherolabs.com') ||
-                       referer?.includes('littleherolabs.com');
-  
-  if (!isSameOrigin) {
-    return NextResponse.json({ 
-      error: 'Unauthorized',
-      details: 'Request must be from same origin'
-    }, { status: 401 });
-  }
+  const auth = await requireAdminAuth(request);
+  if (!auth.ok) return auth.response;
 
   const { orderId } = await params;
 
@@ -79,6 +66,11 @@ export async function POST(
       if (!currentOrder) throw new BookReviewConflict('Book changed; refresh before regenerating');
     }
     assertBookReviewOwnership(currentOrder, 'postPdf');
+    const canonicalOrderId = canonicalPreviewOrderId(currentOrder);
+    if (!canonicalOrderId) throw new BookReviewConflict('Book identity is unavailable');
+    if (await hasActiveW3AssemblyJob(canonicalOrderId)) {
+      throw new BookReviewConflict('An assembly job still owns this book. Inspect Workflow before retrying.');
+    }
     await invalidateBookReview(orderId, 'postPdf');
     currentOrder = await findExactPreviewOrder(orderId);
     if (!currentOrder) throw new BookReviewConflict('Book changed; refresh before regenerating');

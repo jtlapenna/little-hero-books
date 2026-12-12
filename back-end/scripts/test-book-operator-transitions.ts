@@ -31,8 +31,12 @@ async function main() {
   const id='SYNTHETIC-OPERATOR',prefix='book-finding-our-inner-voice/orders/'+id;
   const base={id:91,orderId:id,platform:'amazon',product_info:{_overnight_test:true},manifest_2b_url:prefix+'/manifests/2b-manifest.json',manifest_3_url:prefix+'/manifests/3-manifest.json',status:'pending_assembly_review',workflow_step:'book_assembly_completed',execution_status:'done',current_workflow:null,started_at:null,updated_at:'2026-11-16T07:00:00Z',review_stages:{preBria:{status:'approved'},postBria:{status:'approved'},postPdf:{status:'approved'}},has_flags:false,flags:{total:0}};
   const reset=(patch:Record<string,unknown>={})=>{row={...structuredClone(base),...patch};writes=0;objects=0;tokens=0;manifest={entries:[{poseNumber:0,bgRemovedKey:'synthetic.png'}],orderId:id,finalBookUrl:'https://synthetic.example/old.pdf',pageLabels:['p00','p01'],pagePreviewImages:[0,1].map(n=>({pageLabel:'p0'+n,r2Key:prefix+'/preview-images/p0'+n+'.png'})),pngGeneration:{coverImageR2Key:prefix+'/preview-images/cover.png'},summary:{readyForBook:true}};};
-  const request=(action:string)=>new NextRequest('https://admin.littleherolabs.com/api/orders/'+id+'/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({notifyCustomer:false})});
+  const request=(action:string, authenticated=true)=>new NextRequest('https://admin.littleherolabs.com/api/'+(action==='regenerate-3'?'admin/':'')+'orders/'+id+'/'+action,{method:'POST',headers:{'content-type':'application/json',...(action==='regenerate-3'&&authenticated?{authorization:'Bearer '+process.env.BACKEND_API_TOKEN}:{})},body:JSON.stringify({notifyCustomer:false})});
   const context={params:Promise.resolve({orderId:id})};
+  reset();
+  assert.equal((await regenerate(request('regenerate-3',false),context)).status,401);
+  assert.equal(writes,0);
+  assert.equal(objects,0);
   for(const owner of [{current_workflow:'3',started_at:'2026-11-16T07:01:00Z',execution_status:'processing'},{print_submission_id:'owned',print_claim_token:'owned',gelato_order_id:'owned',gelato_status:'printed'}]) for(const [name,handler]of [['regenerate-3',regenerate],['final-approval',finalApproval],['queue-workflow-3',queue],['trigger-book-assembly',trigger]]as const){
    reset(owner);const response=await handler(request(name),context);assert.equal(response.status,409,name+' must preserve active ownership');assert.equal(writes,0);assert.equal(objects,0);assert.equal(tokens,0);
   }

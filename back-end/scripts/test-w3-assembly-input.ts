@@ -531,6 +531,25 @@ async function main(): Promise<void> {
     'Expected route helper wrapper to return a normalized success payload',
   );
 
+  const beforeDeferred = normalizationCalls.length;
+  let savedPlan: unknown;
+  const deferred = await buildW3AssemblyInputResponse({
+    orderId: siblingOrderId, rootOrderId: amazonOrderId, amazonOrderId,
+    orderPrefix: siblingOrderPrefix, backendUrl,
+  }, {
+    deferPoseScale: true, loadManifest: siblingLoadManifest, normalizePoseScale,
+    lookupOrderRow: async () => null,
+    instrumentAssemblyJob: async input => {
+      savedPlan = input.poseScaleTasks;
+      return wrappedResponse;
+    },
+  });
+  assert(normalizationCalls.length === beforeDeferred, 'W3 preparation must not decode images in per-pose mode');
+  assert(Array.isArray(savedPlan) && savedPlan.length > 0 && savedPlan === deferred.poseScaleTasks,
+    'The W3 pose worklist must reach job storage and the workflow together');
+  assert(deferred.poseScaleTasks?.every(task => task.mode === 'strict' && task.imageKey.includes(wrappedResponse.characterHash)),
+    'Deferred W3 requests must preserve strict placement and the same selected source images');
+
   let skippedInstrumented = false;
   const beforeSkippedNormalization = normalizationCalls.length;
   const skippedResponse = await buildW3AssemblyInputResponse(

@@ -1,3 +1,4 @@
+import type { NormalizePoseScaleInput } from '@/lib/pose-scale-normalization';
 import type { BookSnapshotFields } from '@/lib/books/book-snapshot';
 import { parseW3PageSelection } from '@/lib/books/w3-page-selection';
 import {
@@ -56,6 +57,8 @@ export interface W3AssemblyJobInput extends BookSnapshotFields {
   testMode?: boolean | null;
   testModePages?: number | number[] | null;
   claimedAt?: string | null;
+  orderDbId?: number | null;
+  poseScaleTasks?: NormalizePoseScaleInput[];
   workflowJobId?: number | null;
   workflowJobIdempotencyKey?: string | null;
 }
@@ -236,6 +239,7 @@ function buildQueuedSnapshot(input: W3AssemblyJobInput): JsonRecord {
     testMode: toBoolean(input.testMode),
     testModePages: parseW3PageSelection(input.testModePages),
     claimedAt: toTrimmedString(input.claimedAt) ?? null,
+    ...(input.poseScaleTasks ? { poseScaleTasks: input.poseScaleTasks, orderDbId: input.orderDbId ?? null } : {}),
   };
 }
 
@@ -464,6 +468,7 @@ export async function claimAndStartW3AssemblyJob(
   const claimedJob = await repository.claimWorkflowJob(job.id, {
     leaseOwner,
     leaseMs: options.leaseMs,
+    ...(input.poseScaleTasks ? { normalizedInputSnapshot: buildQueuedSnapshot(input) } : {}),
   });
 
   if (!claimedJob) {

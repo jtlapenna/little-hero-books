@@ -674,6 +674,7 @@ export async function inspectPoseScaleAsset(
 
 export async function normalizePoseScaleAsset(
   input: NormalizePoseScaleInput,
+  beforeWrite?: () => Promise<void>,
 ): Promise<NormalizePoseScaleResult> {
   const mode = normalizeMode(input.mode);
   const state = await loadPoseScaleInspectionState(input);
@@ -761,6 +762,7 @@ export async function normalizePoseScaleAsset(
   const indexedColor = sourceBytes[25] === 3;
   const normalizedBytes = indexedColor ? encoded : preservePngColorMetadata(sourceBytes, encoded);
 
+  await beforeWrite?.();
   await putObject(imageBucket, imageKey, normalizedBytes, 'image/png');
 
   return {

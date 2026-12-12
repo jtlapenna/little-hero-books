@@ -6,6 +6,8 @@ import { AlertTriangle } from 'lucide-react';
 interface ManualReviewAlertProps {
   executionStatus: string;
   recoveryHref?: string;
+  onRetryAssembly?: () => void;
+  retryingAssembly?: boolean;
   errorMessage?: string | null;
   errorType?: string | null;
   retryCount?: number | null;
@@ -26,7 +28,9 @@ export function ManualReviewAlert({
   retryCount,
   workflowStep,
   currentWorkflow,
-  recoveryHref
+  recoveryHref,
+  onRetryAssembly,
+  retryingAssembly,
 }: ManualReviewAlertProps) {
   if (executionStatus !== 'error_requires_manual_review') {
     return null;
@@ -80,7 +84,7 @@ export function ManualReviewAlert({
 
   // Determine what should happen next
   const getNextSteps = () => {
-    if (w3Failure) return ['Use Regenerate 3 to retry assembly with the completed images.'];
+    if (w3Failure) return ['Retry assembly with the completed images.'];
     if (w2aFailure) return [errorType === 'w2a_provider_billing' ? 'Restore the Gemini project’s prepaid balance in Google AI Studio.' : 'Inspect the failed execution and fix its underlying cause.', 'Open W2A Recovery to verify the failure and queue a retry when ready.'];
     const steps = [
       'Investigate the error message below to understand what went wrong',
@@ -130,6 +134,12 @@ export function ManualReviewAlert({
                   <li key={idx}>{step}</li>
                 ))}
               </ul>
+              {w3Failure && onRetryAssembly && (
+                <button type="button" onClick={onRetryAssembly} disabled={retryingAssembly}
+                  className="mt-3 rounded-md bg-orange-800 px-3 py-2 font-medium text-white hover:bg-orange-900 disabled:opacity-60">
+                  {retryingAssembly ? 'Queueing assembly…' : 'Regenerate 3'}
+                </button>
+              )}
               {w2aFailure && recoveryHref && <Link href={recoveryHref} className="mt-3 inline-flex rounded-md bg-orange-800 px-3 py-2 font-medium text-white hover:bg-orange-900">Open W2A Recovery</Link>}
               {errorType === 'w2a_provider_billing' && <a href="https://aistudio.google.com/projects" target="_blank" rel="noreferrer" className="ml-3 inline-flex underline">Google AI Studio</a>}
             </div>

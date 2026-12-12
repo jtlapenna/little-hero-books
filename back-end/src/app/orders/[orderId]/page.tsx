@@ -228,6 +228,8 @@ export default function OrderDetailPage() {
   const [creating2aManifest, setCreating2aManifest] = useState(false);
   const [creating2bManifest, setCreating2bManifest] = useState(false);
   const [resettingOrder, setResettingOrder] = useState(false);
+  const [retryingAssembly, setRetryingAssembly] = useState(false);
+  const [assemblyRetryError, setAssemblyRetryError] = useState<string | null>(null);
   const [normalizingShipping, setNormalizingShipping] = useState(false);
   const [editingSpecs, setEditingSpecs] = useState(false);
   const [specsForm, setSpecsForm] = useState<Record<string, string>>({});
@@ -775,6 +777,21 @@ export default function OrderDetailPage() {
     workflowPanelTone === 'blue'
       ? 'border-blue-200 bg-blue-50 text-blue-900'
       : 'border-amber-200 bg-amber-50 text-amber-900';
+  const retryAssembly = async () => {
+    if (retryingAssembly || !confirm('Retry book assembly using the existing poses and backgrounds?')) return;
+    setRetryingAssembly(true);
+    setAssemblyRetryError(null);
+    try {
+      const response = await fetch(`/api/admin/orders/${encodeURIComponent(order.orderId)}/regenerate-3`, { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not queue book assembly');
+      window.location.reload();
+    } catch (error) {
+      setAssemblyRetryError(error instanceof Error ? error.message : 'Could not queue book assembly');
+      setRetryingAssembly(false);
+    }
+  };
+
   const workflowInspectHref = `/admin/workflow-jobs?orderId=${encodeURIComponent(order.orderId)}`;
 
   const handleStageApprove = async (stage: ReviewStage, explicitStatus?: 'approved' | 'pending') => {
@@ -1353,6 +1370,7 @@ export default function OrderDetailPage() {
         </div>
 
         {workflowRefreshWarning && <p role="status" className="mb-4 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{workflowRefreshWarning}</p>}
+        {assemblyRetryError && <p role="alert" className="mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-900">{assemblyRetryError}</p>}
         {/* Manual Review Alert */}
         {order && (
           <ManualReviewAlert
@@ -1363,6 +1381,8 @@ export default function OrderDetailPage() {
             workflowStep={order.workflowStep}
             currentWorkflow={order.currentWorkflow}
             recoveryHref={`/admin/w2a-recovery?orderId=${encodeURIComponent(order.orderId)}`}
+            onRetryAssembly={bookReviewOwnershipIssue(order) ? undefined : retryAssembly}
+            retryingAssembly={retryingAssembly}
           />
         )}
 
@@ -1717,30 +1737,9 @@ export default function OrderDetailPage() {
                   Regenerate 2B
                 </button>
                 <button
-                  disabled={Boolean(bookReviewOwnershipIssue(order)) && !(order.currentWorkflow === '3' && order.executionStatus === 'processing')}
+                  disabled={retryingAssembly || (Boolean(bookReviewOwnershipIssue(order)) && !(order.currentWorkflow === '3' && order.executionStatus === 'processing'))}
                   title={order.currentWorkflow === '3' ? 'Verify W3 stopped before retrying' : bookReviewOwnershipIssue(order) ?? undefined}
-                  onClick={async () => {
-                    if (!confirm('Retry book assembly using the existing poses and backgrounds?')) return;
-                    try {
-                      const res = await fetch(`/api/admin/orders/${order.orderId}/regenerate-3`, { method: 'POST' });
-                      const data = await res.json();
-                      // Prefer server-provided details for debugging
-                      if (!res.ok) {
-                        const msgParts = [
-                          data?.error || 'Failed to regenerate 3',
-                          data?.details ? `Details: ${data.details}` : null,
-                          data?.code ? `Code: ${data.code}` : null,
-                          data?.hint ? `Hint: ${data.hint}` : null,
-                        ].filter(Boolean);
-                        throw new Error(msgParts.join('\n'));
-                      }
-                      alert(data.message || 'W3 is queued and waiting for the workflow router.');
-                      // Refresh order data
-                      window.location.reload();
-                    } catch (error: any) {
-                      alert(`Error: ${error.message}`);
-                    }
-                  }}
+                  onClick={retryAssembly}
                   className="px-3 py-1.5 text-xs font-medium bg-yellow-600 text-white rounded hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500"
                 >
                   Regenerate 3

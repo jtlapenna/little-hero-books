@@ -9,7 +9,7 @@ import { transformPoseUploadBuffer } from '../src/lib/pose-auto-flip';
 import {loadBundledBookConfig} from '../src/lib/books/load-book-config';
 import {buildW0RunManifestFromConfig} from '../src/lib/books/build-run-manifest';
 import {buildW2BPoseInput} from '../src/lib/books/w2b-pose-input';
-import type {NormalizePoseScaleFn} from '../src/lib/pose-scale-normalization';
+import type {normalizePoseScaleAsset} from '../src/lib/pose-scale-normalization';
 const sourcePath=path.resolve(__dirname,'../src/lib/pose-scale-normalization.ts');
 const config=loadBundledBookConfig({bookId:'book-finding-our-inner-voice',version:1});
 const orderId='TEST-NORMALIZATION-CONTAINMENT',characterHash='0123456789abcdef';
@@ -19,7 +19,7 @@ const input=buildW2BPoseInput({orderId,bookId:config.bookId,characterHash,poseNu
 function runtime(source:string,store:Map<string,Uint8Array>){
  const require=createRequire(sourcePath),ts=require('typescript');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const exports:{normalizePoseScaleAsset?:NormalizePoseScaleFn}={};
+ const exports:{normalizePoseScaleAsset?:typeof normalizePoseScaleAsset}={};
  new Function('exports','require',compiled)(exports,(name:string)=>name==='@/lib/r2-client'?{getObject:async(_bucket:string,key:string)=>{assert.ok(store.has(key),key);return new Response(store.get(key)! as BodyInit)},putObject:async(_bucket:string,key:string,bytes:Uint8Array)=>{store.set(key,Uint8Array.from(bytes))}}:require(name));
  return exports.normalizePoseScaleAsset!;
 }
@@ -82,6 +82,14 @@ async function main(){
  const fit=await run(wide,tall),t=fit.result.appliedTransform!;assert.equal(fit.result.containmentAdjusted,true);assert.ok(t.left>=0&&t.top>=0&&t.left+t.width<=200&&t.top+t.height<=200);assert.ok(t.scaleFactor<2);assert.deepEqual(stats(fit.bytes).colors,stats(wide).colors);
  const standing=png(200,200,(x,y)=>x>=80&&x<=119&&y>=50&&y<=129?[200,40,40]:null),standingRef=png(200,200,(x,y)=>x>=75&&x<=124&&y>=40&&y<=139?[200,40,40]:null);
  const ordinary=await run(standing,standingRef);assert.equal(ordinary.result.containmentAdjusted,undefined);
+ const guardedStore = new Map([[input.bgRemovedKey, standing], [pose.referenceKey, standingRef]]);
+ const guardedNormalize = runtime(fs.readFileSync(sourcePath, 'utf8'), guardedStore);
+ let checkedBeforeWrite = false;
+ await assert.rejects(guardedNormalize({
+   imageKey:input.bgRemovedKey, referenceKey:pose.referenceKey, poseNumber:11, bookId:config.bookId, mode:'strict',
+ }, async () => { checkedBeforeWrite = true; throw Error('W3 attempt is no longer active'); }), /no longer active/);
+ assert.equal(checkedBeforeWrite, true);
+ assert.deepEqual(guardedStore.get(input.bgRemovedKey), standing, 'A superseded attempt must not overwrite its pose');
  const standPixels=decode(standing);
  const highDepthPixels=Uint16Array.from(standPixels.data,(sample,index)=>sample*257+(index%4!==3&&sample>0&&sample<255?31:0));
  const highDepth=encode({width:200,height:200,data:highDepthPixels,channels:4,depth:16});
