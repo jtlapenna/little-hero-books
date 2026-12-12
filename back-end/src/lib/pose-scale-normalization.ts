@@ -1,5 +1,6 @@
 import { BookAssetKeySchema } from './books/book-render-contract';
-import { decode, encode } from 'fast-png';
+import { encode } from 'fast-png';
+import { decodePngFor8BitProcessing } from './image-flip';
 import { getObject, putObject } from '@/lib/r2-client';
 import { buildPoseReferenceAssetKey, extractBookIdFromPathLike } from '@/lib/order-paths';
 import { getBucketFromKey } from '@/lib/r2-utils';
@@ -20,7 +21,7 @@ const STRICT_TOLERANCE = {
 } as const;
 
 type DecodedPng = Pick<
-  ReturnType<typeof decode>,
+  ReturnType<typeof decodePngFor8BitProcessing>,
   'width' | 'height' | 'data' | 'channels' | 'depth'
 >;
 
@@ -239,6 +240,7 @@ function buildBgClassifier(png: DecodedPng): BgClassifier {
 function readRgba(png: DecodedPng, x: number, y: number): [number, number, number, number] {
   const i = (y * png.width + x) * png.channels;
   if (png.channels === 4) return [png.data[i], png.data[i + 1], png.data[i + 2], png.data[i + 3]];
+  if (png.channels === 3) return [png.data[i], png.data[i + 1], png.data[i + 2], 255];
   if (png.channels === 2) {
     const v = png.data[i];
     return [v, v, v, png.data[i + 1]];
@@ -597,8 +599,8 @@ async function loadPoseScaleInspectionState(
     refResp.arrayBuffer(),
   ]);
 
-  const imagePng = decode(new Uint8Array(imageBuf));
-  const refPng = decode(new Uint8Array(refBuf));
+  const imagePng = decodePngFor8BitProcessing(new Uint8Array(imageBuf));
+  const refPng = decodePngFor8BitProcessing(new Uint8Array(refBuf));
   const generatedSilhouette = analyzeOpaqueSilhouette(imagePng);
   const referenceSilhouette = analyzeOpaqueSilhouette(refPng);
   const sourceBox = generatedSilhouette?.box ?? null;
