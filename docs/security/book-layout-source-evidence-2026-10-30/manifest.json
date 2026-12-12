@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "e1e5c9c346e7d40806975f1e796d9f46e7051b4bf49fa085cd1207920128de9d",
+  "sourceSnapshotSha256": "5ff17ef6e7374cca5bb2b5bdb1339272c3fafbc31e403dc6db2fbe68e99bcf86",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -1773,7 +1773,7 @@
     {
       "path": "back-end/src/lib/books/w3-assembly-input.ts",
       "kind": "source",
-      "sha256": "5bab749d171702fdd0b2044af686b0719dfa48f17c3ce1afe2560347b1588242"
+      "sha256": "59da482b48dc237552a12cf455318879bf4ecba87aab13104a69528460137977"
     },
     {
       "path": "back-end/src/lib/books/w3-assembly-state.ts",

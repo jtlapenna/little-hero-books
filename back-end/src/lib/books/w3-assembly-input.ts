@@ -1169,7 +1169,15 @@ export async function buildW3AssemblyInput(
     : [];
   if (options.deferPoseScale) result.poseScaleTasks = tasks;
   if ((!options.beforeNormalize || await options.beforeNormalize(result)) && !options.deferPoseScale && options.normalizePoseScale) {
-    for (const task of tasks) await normalizeW3PoseTask(task, options.normalizePoseScale);
+    for (const task of tasks) {
+      try {
+        await normalizeW3PoseTask(task, options.normalizePoseScale);
+      } catch (error) {
+        const pose = String(task.poseNumber).padStart(2, '0');
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`W3 normalization failed for pose ${pose} (${task.imageKey}): ${message}`, { cause: error });
+      }
+    }
   }
   return result;
 }
