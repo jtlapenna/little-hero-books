@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "ea6d5d639f1635514beef0bb79ff7171bcfa32479605b5da16737235bc58d3ed",
+  "sourceSnapshotSha256": "e1e5c9c346e7d40806975f1e796d9f46e7051b4bf49fa085cd1207920128de9d",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -107,6 +107,7 @@
     "back-end/src/app/api/internal/w2a/report-failure/route.ts",
     "back-end/src/app/api/internal/w2b/build-pose-input/route.ts",
     "back-end/src/app/api/internal/w3/build-assembly-input/route.ts",
+    "back-end/src/app/api/internal/w3/normalize-pose/route.ts",
     "back-end/src/app/api/internal/workflow-jobs/log-event/route.ts",
     "back-end/src/app/api/orders/[orderId]/approve/route.ts",
     "back-end/src/app/api/orders/[orderId]/final-approval/route.ts",
@@ -632,7 +633,7 @@
     {
       "path": "back-end/scripts/test-admin-auth.ts",
       "kind": "source",
-      "sha256": "021d2e10fd9e673621f61cce52211cf677d832393b70a6405296fd30bc2f51c5"
+      "sha256": "c5ae0b876948fe6d63b8fa1120a82a0d919869895e015c0ca0e6cd59806ba20f"
     },
     {
       "path": "back-end/scripts/test-admin-login.ts",
@@ -687,7 +688,7 @@
     {
       "path": "back-end/scripts/test-book-operator-transitions.ts",
       "kind": "source",
-      "sha256": "52958fcca23667788d88932e7aca96a9b8241406e7a12025deaadfc8a736371b"
+      "sha256": "a779812a9f6a33d86309841457378737ce8329cc56e1e88b7e5b80fbac1e5977"
     },
     {
       "path": "back-end/scripts/test-book-reassembly.ts",
@@ -1012,7 +1013,7 @@
     {
       "path": "back-end/scripts/test-w2-workflow-contracts.ts",
       "kind": "source",
-      "sha256": "26e725321ad718d3e21ebf76ac7d2c8c764099990765734ba4a1fac73aaa6c0f"
+      "sha256": "b75f840d66784ab9a36f91733e667fdadda99fad595437c0ac63bf9aade829fd"
     },
     {
       "path": "back-end/scripts/test-w2a-base-input.ts",
@@ -1042,7 +1043,7 @@
     {
       "path": "back-end/scripts/test-w3-assembly-input.ts",
       "kind": "source",
-      "sha256": "12ae01e7671c94aad2fae3960e5eb3447099410c97773bc5237e13867510f9ac"
+      "sha256": "501268efdc759603f5cc77b425ae967c1d099ddf0104dc788445875ad15b4918"
     },
     {
       "path": "back-end/scripts/test-workflow-attempt-fencing.ts",
@@ -1092,7 +1093,7 @@
     {
       "path": "back-end/src/app/admin/workflow-jobs/page.tsx",
       "kind": "source",
-      "sha256": "223dced499d100c881b7ce5e4feedef44724ec5c6fe2215bc394c9447090b951"
+      "sha256": "ab9c501c0a2c53ca2aebb439ea283943bc57bf69246833d6d0e7af73743d5586"
     },
     {
       "path": "back-end/src/app/api/admin/amazon-orders/upload-csv/route.ts",
@@ -1117,7 +1118,7 @@
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-3/route.ts",
       "kind": "source",
-      "sha256": "51e888f82191ec23bfc4abcede710a852fdf6749fb5cbdde2b1bb07f8947d9ce"
+      "sha256": "c98fef4fd26e5b31f47a2797d46ebad5b06677e93a710754f91b9d50e84f0384"
     },
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-4/route.ts",
@@ -1237,7 +1238,12 @@
     {
       "path": "back-end/src/app/api/internal/w3/build-assembly-input/route.ts",
       "kind": "source",
-      "sha256": "170322bddebd2a490ec0000fbca02d1306d415991333a645f4f84fec6a966595"
+      "sha256": "39de7a19734c8ed5b5328af5c660ace02586d3b0755cf2b0542a757291616860"
+    },
+    {
+      "path": "back-end/src/app/api/internal/w3/normalize-pose/route.ts",
+      "kind": "source",
+      "sha256": "a6cdd51401c3a2cdb44122978104821041ff93298772d2bbae0f6f736c15a8a4"
     },
     {
       "path": "back-end/src/app/api/internal/w4/engineering-automation/route.ts",
@@ -1327,7 +1333,7 @@
     {
       "path": "back-end/src/app/orders/[orderId]/page.tsx",
       "kind": "source",
-      "sha256": "84e1c6c0a531773deea71b31d5d28eb603dbb5937d6f6a1bfa415c391d456ea0"
+      "sha256": "8db9c2be505eb2bb8ea8f9c1b4050ef316a56cb9d1db94c8db9ef525040e5af0"
     },
     {
       "path": "back-end/src/components/orders/updated-test-book-copy.tsx",
@@ -1382,7 +1388,7 @@
     {
       "path": "back-end/src/components/ui/manual-review-alert.tsx",
       "kind": "source",
-      "sha256": "0f11b9cc8257a87600324fcc7e1446dd8b1619f1dd0de0cbca5a921d6d947ff4"
+      "sha256": "f4b20dacdd983456650449daa4dea5b92a62160b3f1c3847628c9bf18b3a190a"
     },
     {
       "path": "back-end/src/components/ui/navigation.tsx",
@@ -1767,7 +1773,7 @@
     {
       "path": "back-end/src/lib/books/w3-assembly-input.ts",
       "kind": "source",
-      "sha256": "6f43fc2fddf2e8436622b0afc4b837e30b09849a91ded89f5237b67d8b362044"
+      "sha256": "5bab749d171702fdd0b2044af686b0719dfa48f17c3ce1afe2560347b1588242"
     },
     {
       "path": "back-end/src/lib/books/w3-assembly-state.ts",
@@ -1912,7 +1918,7 @@
     {
       "path": "back-end/src/lib/w3-claim-recovery.ts",
       "kind": "source",
-      "sha256": "5af82ef266c874d358c7b8cc6a41d66a2c49e548101528a7aadc0be62dd4f3d3"
+      "sha256": "3fb9743ddb3fd80adcd235cef69ad4c4c2ff663f4a621ff4591cf36dd2810f4a"
     },
     {
       "path": "back-end/src/lib/workers/w3-manifest-publish.ts",
@@ -2087,7 +2093,7 @@
     {
       "path": "docs/n8n-workflow-files/repo-centric/workflows/w3-Book-Assembly.repo-centric.json",
       "kind": "source",
-      "sha256": "d7cdd778ab48e3033cfb50e5228f6099d785621c016de75c2a44970017f46b5a"
+      "sha256": "f1a1f18eecd5ca1f82dfea64a3050bd65d1d16a1447370185ab8fe3f9c11276b"
     },
     {
       "path": "docs/n8n-workflow-files/repo-centric/workflows/w4-GELATO-Print_Fulfillment.repo-centric.json",
@@ -2252,7 +2258,7 @@
     {
       "path": "docs/security/book-layout-source-evidence-2026-10-30/verify.py",
       "kind": "evidence",
-      "sha256": "c1d570d930fc329e66ad1e973a9c7cb1ce4a67764da3f57c8d410794c2d0416c"
+      "sha256": "d82fedb430a61139773c172c91a2644519fe52c659b8e0a46c75fa26153a00df"
     },
     {
       "path": "docs/security/lhl-cron-source-evidence-2026-10-23/manifest.json",
