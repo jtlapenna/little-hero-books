@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "22ad4639af90e5e08f814ebe569abdee8f0072a4061445637f90a2c68606cc01",
+  "sourceSnapshotSha256": "ea6d5d639f1635514beef0bb79ff7171bcfa32479605b5da16737235bc58d3ed",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -647,7 +647,7 @@
     {
       "path": "back-end/scripts/test-admin-workflow-csv.ts",
       "kind": "source",
-      "sha256": "5851a4e16d0b1fdc8d60815aa0924fe5075ab713d93a1f68ecbc11b87c1413af"
+      "sha256": "83ac4d5fb330d10dab867295a58f6e9039602ae135c18bed0cfe15de77cd8cda"
     },
     {
       "path": "back-end/scripts/test-admin-workflow-print-service.ts",

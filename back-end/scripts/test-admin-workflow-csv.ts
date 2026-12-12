@@ -111,7 +111,7 @@ async function main() {
   const ordinaryUpdate=await upsertOrderByPerBookId(ordinaryPayload);assert.equal(ordinaryUpdate.error,null);
   assert.equal((progressed.product_info as Row).bookId,undefined);
   assert.equal(progressed.one_manifest_url,ordinaryManifest.manifestKey);
-  Object.assign(progressed,{status:'pending_customer_approval',execution_status:'done',next_workflow:'4'});
+  Object.assign(progressed,{status:'pending_customer_approval',workflow_step:'customer_approval',execution_status:'done',next_workflow:'4'});
   const beforeReplay=JSON.stringify(progressed), replayWrites=writes, replayW0=w0.length;
   const mixedReport=addColumn(csv('AUTO-MATCH'),'asin','B0G4QPLWKH')+
     addColumn(csv('AUTO-FRESH'),'asin','B0G4QPLWKH').split('\n').slice(1).join('\n');
@@ -131,6 +131,23 @@ async function main() {
   assert.deepEqual(duplicateBody.details.already_imported_orders,['AUTO-MATCH']);
   assert.equal(duplicateBody.summary.errors,0);
   assert.deepEqual(duplicateBody.details.w0_triggered,[]);
+  for (const [status, workflow_step, next_workflow] of [
+    ['pending_customer_approval', 'customer_approval', null],
+    ['customer_revision_requested', 'customer_revision', null],
+  ]) {
+    Object.assign(progressed,{status,workflow_step,next_workflow});
+    const replayState=JSON.stringify(progressed);
+    const result=await (await upload(addColumn(csv('AUTO-MATCH'),'asin','B0G4QPLWKH'),human,false)).json();
+    assert.equal(result.summary.errors,0);
+    assert.deepEqual(result.details.already_imported_orders,['AUTO-MATCH']);
+    assert.deepEqual(result.details.w0_triggered,[]);
+    assert.equal(JSON.stringify(progressed),replayState);
+  }
+  progressed.workflow_step='unrecognized_step';
+  const unrecognized=await (await upload(addColumn(csv('AUTO-MATCH'),'asin','B0G4QPLWKH'),human,false)).json();
+  assert.equal(unrecognized.summary.errors,1);
+  assert.deepEqual(unrecognized.details.already_imported_orders,[]);
+  Object.assign(progressed,{status:'pending_customer_approval',workflow_step:'customer_approval',next_workflow:'4'});
   progressed.one_manifest_url=origin+'/api/manifests/'+ordinaryManifest.manifestKey.replace('AUTO-MATCH','DIFFERENT-ORDER');
   const wrongPointer=await upload(addColumn(csv('AUTO-MATCH'),'asin','B0G4QPLWKH'),human,false);
   const pointerBody=await wrongPointer.json();
