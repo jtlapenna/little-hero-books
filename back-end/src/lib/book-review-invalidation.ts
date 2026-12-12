@@ -40,13 +40,25 @@ export interface BookReviewInvalidationPorts {
   revokeLinks(row: Row): Promise<void>;
 }
 /** Persist the hold before invalidating links or allowing an asset write. An uncertain CAS stops the caller. */
-export async function invalidateBookReview(orderId: string, stage: BookReviewStage, injected?: BookReviewInvalidationPorts, source: InvalidationSource = 'manual'): Promise<void> {
+export async function invalidateBookReview(orderId: string, stage: BookReviewStage, injected?: BookReviewInvalidationPorts, source: InvalidationSource = 'manual', validateW3Recovery?: (row: Row) => void): Promise<string | null> {
   const ports = injected ?? await runtimePorts();
   const row = await ports.load(orderId);
   if (!row || row.id == null) throw Error('Book review identity unavailable');
+  validateW3Recovery?.(row);
   const patch = bookReviewInvalidation(row, stage, new Date(), source);
+  if (validateW3Recovery) {
+    // A partial recovery must remain eligible for a later retry. Use the
+    // persisted revision because a database trigger may assign updated_at.
+    const held = await persistBookReviewHold(row, {
+      ...patch, execution_status: row.execution_status, next_workflow: row.next_workflow,
+    });
+    if (typeof held?.updated_at !== 'string') throw new BookReviewConflict('Assembly recovery hold could not be confirmed.');
+    await ports.revokeLinks(row);
+    return held.updated_at;
+  }
   if (!await ports.compareAndSet(row, patch)) throw Error('Book changed while placing its review hold; reload before editing');
   await ports.revokeLinks(row);
+  return null;
 }
 async function runtimePorts(): Promise<BookReviewInvalidationPorts> {
   const { supabase } = await import('./supabase-client');
@@ -65,13 +77,17 @@ async function runtimePorts(): Promise<BookReviewInvalidationPorts> {
 
 /** Shared physical-row fence for operator changes and review holds. */
 export async function compareAndSetBookReview(row: Row, patch: Row): Promise<boolean> {
+  return Boolean(await persistBookReviewHold(row, patch));
+}
+
+async function persistBookReviewHold(row: Row, patch: Row): Promise<Row | null> {
   const { supabase } = await import('./supabase-client');
   if (row.id == null) throw new BookReviewConflict('Book identity unavailable');
   let query = supabase.from('orders').update(patch).eq('id', row.id);
   for (const field of ['updated_at', 'execution_status', 'customer_approval_status', 'has_flags', 'workflow_step', 'manifest_3_url', 'print_submission_id', 'print_claim_token', 'current_workflow', 'started_at']) {
     query = row[field] == null ? query.is(field, null) : query.eq(field, row[field]);
   }
-  const { data, error } = await query.select('id').maybeSingle();
+  const { data, error } = await query.select('id, updated_at').maybeSingle();
   if (error) throw new BookReviewConflict('Book change could not be confirmed');
-  return data != null && String(data.id) === String(row.id);
+  return data != null && String(data.id) === String(row.id) ? data : null;
 }

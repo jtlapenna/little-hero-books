@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle, Loader2, Upload } from 'lucide-react';
+import { AlertTriangle, Loader2, Upload } from 'lucide-react';
 
 type Snapshot = Readonly<{ file: File; workflowTest: boolean }>;
 interface UploadResult {
@@ -103,14 +103,24 @@ export default function CsvUploadPage() {
     }
   };
   const alreadyImported = result?.details.already_imported_orders ?? [];
-  const orderIds = result ? [...new Set([...result.details.created_orders, ...result.details.matched_orders, ...result.details.pending_orders])] : [];
-  return <div className="min-h-screen bg-gray-50"><main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8 [overflow-wrap:anywhere]">
+  const started = new Set(result?.details.w0_triggered);
+  const skipped = result?.details.w0_skipped ?? [];
+  const held = new Set(skipped.map(item => item.orderId));
+  const outcomes = new Map<string, string>();
+  for (const id of result?.details.created_orders ?? []) outcomes.set(id, 'Created');
+  for (const id of result?.details.matched_orders ?? []) outcomes.set(id, 'Updated');
+  for (const id of result?.details.pending_orders ?? []) outcomes.set(id, 'Pending');
+  for (const id of started) outcomes.set(id, 'Setup started');
+  for (const id of alreadyImported) outcomes.set(id, 'Already imported');
+  for (const id of held) outcomes.delete(id);
+
+  return <div className="min-h-screen bg-gray-50"><main className="admin-container admin-narrow [overflow-wrap:anywhere]">
     <div className="mb-8 flex flex-wrap items-start justify-between gap-4"><div>
-      <h1 className="text-3xl font-bold text-gray-900">CSV Upload</h1>
-      <p className="mt-2 text-gray-600">Import an Amazon order report. The book is identified from its SKU or ASIN.</p>
-    </div><Link href="/" className="text-sm text-gray-600 hover:text-gray-900">← Back to Home</Link></div>
-    <p role="status" aria-live="polite" className="sr-only">{uploading ? `Uploading ${submission?.file.name}` : result ? `CSV intake finished. ${alreadyImported.length} already imported. ${result.summary.errors} rows need attention.` : ''}</p>
-    {!result && <section aria-label="Upload an order report" className="mb-6 rounded-lg bg-white p-6 shadow-md sm:p-8">
+      <h1 className="admin-title">Order Upload</h1>
+      {!result && <p className="mt-2 text-gray-600">Import an Amazon order report. The book is identified from its SKU or ASIN.</p>}
+    </div><Link href="/orders" className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--admin-accent)] hover:underline">← Orders</Link></div>
+    <p role="status" aria-live="polite" className="sr-only">{uploading ? `Uploading ${submission?.file.name}` : result ? `Upload finished. ${alreadyImported.length} already imported. Errors: ${result.summary.errors}. Check setup for ${held.size} orders.` : ''}</p>
+    {!result && <section aria-label="Upload an order report" className="mb-6 rounded-xl border border-gray-200 bg-white p-5 sm:p-7">
       <p className="mb-5 text-sm text-gray-700">Recognized Finding Our Inner Voice orders use the current published edition. Unrecognized listings need correction before import.</p>
       <label className="mb-2 flex items-start gap-3 text-sm font-medium text-gray-900"><input type="checkbox" checked={workflowTest} disabled={uploading} aria-describedby="workflow-test-help"
         className="mt-0.5 h-4 w-4 rounded border-gray-400" onChange={event => { if (!inFlight.current) { setWorkflowTest(event.target.checked); retrySnapshot.current = null; setRetryable(false); setError(null); } }} />Run a workflow test</label>
@@ -124,26 +134,51 @@ export default function CsvUploadPage() {
         {!file && <button ref={browseButton} type="button" onClick={() => fileInput.current?.click()} disabled={uploading} className="mt-4 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900">Browse Files</button>}
       </div>
       {error && <div role="alert" className="mt-4 flex gap-3 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800"><AlertTriangle aria-hidden="true" className="h-5 w-5 shrink-0" /><p>{error}</p></div>}
-      {file && <div className="mt-6 flex justify-end"><button type="button" onClick={() => void upload()} disabled={uploading} className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-6 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+      {file && <div className="mt-6 flex justify-end"><button type="button" onClick={() => void upload()} disabled={uploading} className="admin-button-primary">
         {uploading ? <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" /> : <Upload aria-hidden="true" className="h-5 w-5" />}{uploading ? 'Uploading…' : retryable ? 'Retry upload' : 'Upload CSV'}</button></div>}
     </section>}
-    {result && <section className="space-y-5 rounded-lg bg-white p-6 shadow-md">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 ref={resultsHeading} tabIndex={-1} className="text-xl font-semibold text-gray-900">Upload Results</h2><button type="button" onClick={reset} className="text-sm text-gray-700">Upload Another File</button></div>
-      <p className="text-sm text-gray-700">{submission?.file.name} · {result.selection.title} · Amazon{orderIds.length > 0 && ` · Intake edition v${result.selection.configVersion}`}</p>
-      {submission?.workflowTest && result.summary.created > 0 && <p className="text-sm text-gray-700">Workflow test · Customer messages suppressed · Printing requires separate approval</p>}
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">{([['Rows', result.summary.total_rows], ['Created', result.summary.created], ['Updated', result.summary.matched], ['Pending', result.summary.pending], ['Errors', result.summary.errors]] as const).map(([label, count]) => <div key={label} className="rounded-md bg-gray-50 p-3"><dt className="text-sm text-gray-600">{label}</dt><dd className="text-2xl font-semibold text-gray-900">{count}</dd></div>)}</dl>
-      {!!result.details.w0_triggered?.length && <p className="flex gap-2 text-sm text-green-800"><CheckCircle aria-hidden="true" className="h-5 w-5 shrink-0" />W0 started for {result.details.w0_triggered.length} order(s). It creates the 1-manifest before W2A is routed.</p>}
-      {alreadyImported.length > 0 && <div className="rounded-md bg-slate-50 p-4 text-sm text-slate-800">
-        <h3 className="font-medium">Already imported ({alreadyImported.length})</h3>
-        <p className="mt-1">These orders are already in the system. No action is needed for this upload.</p>
-        <ul className="mt-2 space-y-2">{alreadyImported.map(id => <li key={id}>
-          <Link href={`/orders/${encodeURIComponent(id)}`} className="text-blue-700 underline">{id}</Link>
-        </li>)}</ul>
-      </div>}
-      {!!result.details.errors.length && <div role="alert" className="rounded-md bg-red-50 p-4 text-sm text-red-800"><h3 className="font-medium">Rows needing attention</h3><ul className="mt-2 space-y-2">{result.details.errors.map((item, index) => <li key={index}>Row {item.row}{item.orderId ? ` · ${item.orderId}` : ''}: {item.error}</li>)}</ul></div>}
-      {!!result.details.w0_skipped?.length && <div role="alert" className="rounded-md bg-amber-50 p-4 text-sm text-amber-900"><h3 className="font-medium">W0 handoffs needing attention</h3><ul className="mt-2 space-y-2">{result.details.w0_skipped.map((item, index) => <li key={index}>{item.orderId}: {item.reason}</li>)}</ul></div>}
-      {!!orderIds.length && <div><h3 className="font-medium text-gray-900">Orders</h3><ul className="mt-2 space-y-2">{orderIds.map(id => <li key={id}><Link href={`/orders/${encodeURIComponent(id)}`} className="text-blue-700 underline">{id}</Link></li>)}</ul></div>}
+    {result && <section className="rounded-xl border border-gray-200 bg-white p-4 text-sm sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 ref={resultsHeading} tabIndex={-1} className="text-lg font-semibold text-gray-900">Upload results</h2>
+        <button type="button" onClick={reset} className="min-h-11 font-semibold text-[var(--admin-accent)] hover:underline">
+          Upload another file
+        </button>
+      </div>
+      {submission?.workflowTest && result.summary.created > 0 && (
+        <p className="mb-2 text-gray-600">Workflow test · Messages off · Print approval required</p>
+      )}
+      {(result.details.errors.length > 0 || skipped.length > 0) && (
+        <div role="alert" className="my-2 border-l-2 border-amber-500 pl-3 text-amber-950">
+          <h3 className="font-semibold">Needs attention</h3>
+          <ul className="mt-1 space-y-1">
+            {result.details.errors.map((item, index) => (
+              <li key={index}>Row {item.row}{item.orderId && ` · ${item.orderId}`} — {item.error}</li>
+            ))}
+            {skipped.map((item, index) => (
+              <li key={item.orderId + index}>
+                <Link className="font-semibold underline" href={`/orders/${encodeURIComponent(item.orderId)}`}>{item.orderId}</Link>
+                {' — Check setup. '}{item.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <ul className="divide-y divide-gray-100">
+        {Array.from(outcomes, ([id, status]) => (
+          <li key={id} className="flex flex-wrap items-center justify-between gap-x-3 py-1">
+            <Link href={`/orders/${encodeURIComponent(id)}`} className="inline-flex min-h-10 items-center font-semibold text-[var(--admin-accent)] hover:underline">
+              {id}
+            </Link>
+            <span className={started.has(id) ? 'text-green-800' : 'text-gray-600'}>{status}</span>
+          </li>
+        ))}
+      </ul>
+      <details className="mt-1 border-t border-gray-200 text-gray-600">
+        <summary className="cursor-pointer pt-3 font-medium">Import details · {result.summary.total_rows} {result.summary.total_rows === 1 ? 'row' : 'rows'}</summary>
+        <p className="mt-2">{submission?.file.name} · {result.selection.title} · Amazon · Edition for new orders v{result.selection.configVersion}</p>
+        <p className="mt-1">{result.summary.created} created · {result.summary.matched} updated · {result.summary.pending} pending · {alreadyImported.length} already imported · {result.summary.errors} errors</p>
+      </details>
     </section>}
-    <aside className="mt-6 text-sm text-gray-600"><p>Use the original Amazon report with order IDs, shipping details, listing identifiers, and customization links. Include every item and quantity for each order.</p><p className="mt-2">A CSV upload starts W0 automatically. The workflow router starts W2A after the 1-manifest is ready.</p></aside>
+    {!result && <aside className="mt-6 text-sm text-gray-600"><p>Use the original Amazon report with order IDs, shipping details, listing identifiers, and customization links. Include every item and quantity for each order.</p><p className="mt-2">New orders start book setup automatically. Character generation begins after setup completes.</p></aside>}
   </main></div>;
 }

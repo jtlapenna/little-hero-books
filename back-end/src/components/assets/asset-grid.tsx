@@ -32,6 +32,7 @@ interface Asset {
 interface AssetGridProps {
   title: string;
   description?: string;
+  compact?: boolean;
   assets: Asset[];
   onDownload: (assetId: string) => void;
   onReplace: (assetId: string, file: File) => void;
@@ -76,6 +77,7 @@ interface AssetGridProps {
 export function AssetGrid({
   title,
   description,
+  compact = false,
   assets,
   onDownload,
   onReplace,
@@ -244,7 +246,7 @@ export function AssetGrid({
       </div>
 
       {/* Asset Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+      <div className={compact ? "admin-page-thumbnails" : "grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4"}>
         {assets.map((asset) => (
           <div
             key={asset.id}
@@ -350,8 +352,10 @@ export function AssetGrid({
               )}
             </div>
 
-            {/* Overlay Actions */}
-            <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/20 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center pointer-events-none group-hover:pointer-events-auto">
+            {compact ? (
+              <button type="button" className="absolute inset-0 z-10 rounded-lg focus-visible:outline-offset-[-3px]"
+                aria-label={'Open ' + asset.name} onClick={(event) => { event.stopPropagation(); setSelectedAsset(asset); }} />
+            ) : <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/20 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center pointer-events-none group-hover:pointer-events-auto">
               <div className="flex space-x-2 bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 shadow-lg" onClick={(e) => { e.stopPropagation(); e.preventDefault(); }}>
                 <button
                   onClick={(e) => {
@@ -437,7 +441,7 @@ export function AssetGrid({
                   )}
                 </button>
               </div>
-            </div>
+            </div>}
 
             {/* Flag Indicator */}
             {asset.isFlagged && (
@@ -490,20 +494,24 @@ export function AssetGrid({
             )}
 
             {/* Asset Name + Flag (contracted view control) */}
-            <div className="p-3 flex items-center justify-between relative z-10">
-              <p className="text-sm font-medium text-gray-900 truncate">{asset.name}</p>
+            <div className={`flex items-center justify-between relative z-10 ${compact ? 'px-1 py-1' : 'p-3'}`}>
+              <p title={asset.name} className={compact ? 'text-xs font-medium text-gray-900' : 'text-sm font-medium text-gray-900 truncate'}>
+                {compact ? asset.name.replace(/^Story Page /, 'Page ').replace(/ Page$/, '') : asset.name}
+              </p>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
                   onFlag(asset.id);
                 }}
                 title={asset.isFlagged ? 'Unflag' : 'Flag for Review'}
-                className={`ml-2 inline-flex items-center px-2 py-1 rounded text-xs font-medium ${
+                aria-label={compact ? `${asset.isFlagged ? 'Unflag' : 'Flag'} ${asset.name}` : undefined}
+                aria-pressed={asset.isFlagged}
+                className={`inline-flex items-center rounded text-xs font-medium ${compact ? 'size-8 shrink-0 justify-center' : 'ml-2 px-2 py-1'} ${
                   asset.isFlagged ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 }`}
               >
-                <Flag className="h-3 w-3 mr-1" />
-                {asset.isFlagged ? 'Flagged' : 'Flag'}
+                <Flag aria-hidden="true" className={compact ? 'size-4' : 'h-3 w-3 mr-1'} fill={asset.isFlagged ? 'currentColor' : 'none'} />
+                {!compact && (asset.isFlagged ? 'Flagged' : 'Flag')}
               </button>
             </div>
 

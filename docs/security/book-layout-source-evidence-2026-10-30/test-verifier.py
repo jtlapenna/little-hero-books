@@ -71,6 +71,13 @@ source_cases = {
     'changed-native-jsonb-prior': 'docs/security/book-layout-source-evidence-2026-10-30/history/manifest-before-native-jsonb-fix-2026-11-17.json',
 
     'changed-admin-recovery-inspection': 'back-end/src/lib/w2a-recovery.ts',
+    'changed-w2a-recovery': 'back-end/src/components/workflow/w2a-recovery.tsx',
+    'changed-order-workflow-details': 'back-end/src/components/workflow/order-workflow-details.tsx',
+    'changed-orders-queue': 'back-end/src/components/orders/orders-queue.tsx',
+    'changed-attention-queue': 'back-end/src/components/orders/attention-queue.tsx',
+    'changed-review-queue': 'back-end/src/components/orders/review-queue.tsx',
+    'changed-orders-table': 'back-end/src/components/orders/orders-table.tsx',
+    'changed-asset-grid': 'back-end/src/components/assets/asset-grid.tsx',
     'changed-admin-recovery-client': 'back-end/src/app/admin/w2a-recovery/page.tsx',
     'changed-admin-recovery-order-link': 'back-end/src/app/orders/[orderId]/page.tsx',
     'changed-admin-recovery-runbook': 'docs/admin-workflow-recovery.md',
@@ -177,6 +184,15 @@ added_cases += ['changed-updated-book-copy-owner', 'changed-updated-book-copy-au
 
 added_cases += ['changed-copy-schema-fixture', 'changed-copy-display-prior']
 
+added_cases += [
+    'changed-w2a-recovery',
+    'changed-order-workflow-details',
+    'changed-orders-queue',
+    'changed-attention-queue',
+    'changed-review-queue',
+    'changed-orders-table',
+    'changed-asset-grid',
+]
 for case in original_cases + added_cases:
     with tempfile.TemporaryDirectory(prefix='lhl-book-layout-source-overlay-') as temporary:
         root = Path(temporary).resolve()

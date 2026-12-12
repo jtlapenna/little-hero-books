@@ -267,7 +267,7 @@ const WORKFLOW_LINKS = [
 
 function formatTimestamp(value: string | null): string {
   const timestamp = claimTime(value);
-  return timestamp ? new Date(timestamp).toLocaleString() : 'N/A';
+  return timestamp ? new Date(timestamp).toLocaleString().replace(/\s/g, '\u00a0') : 'N/A';
 }
 
 function formatRelativeAge(value: string | null): string {
@@ -604,7 +604,6 @@ type InspectionDiagnosis = {
   title: string;
   detail: string;
   recommendation?: string;
-  canRecoverW3: boolean;
 };
 
 function deriveInspectionDiagnosis(inspectedOrder: WorkflowInspection | null): InspectionDiagnosis | null {
@@ -633,7 +632,6 @@ function deriveInspectionDiagnosis(inspectedOrder: WorkflowInspection | null): I
       detail:
         'This run is tracked by the legacy order-row workflow fields, not by a repo-centric workflow_jobs row. ' +
         'The router has already claimed it if current workflow is set; wait for the workflow callback or use the matching recovery page if it goes stale.',
-      canRecoverW3: false,
     };
   }
   const prioritized = activeJobs
@@ -665,11 +663,6 @@ function deriveInspectionDiagnosis(inspectedOrder: WorkflowInspection | null): I
     title: diagnosis.headline,
     detail,
     recommendation: diagnosis.recommendation,
-    canRecoverW3:
-      diagnosis.blocking &&
-      job.stage === 'W3' &&
-      inspectedOrder.orderRow?.currentWorkflow === '3' &&
-      inspectedOrder.orderRow?.executionStatus === 'processing',
   };
 }
 
@@ -722,7 +715,6 @@ function WorkflowJobsPageContent() {
   const [alertsData, setAlertsData] = useState<WorkflowAlertsResponse | null>(null);
   const [acknowledgingAlertId, setAcknowledgingAlertId] = useState<number | null>(null);
   const [runningWatchdog, setRunningWatchdog] = useState(false);
-  const [recoveringJobId, setRecoveringJobId] = useState<number | null>(null);
   const [lastWatchdogRun, setLastWatchdogRun] = useState<WorkflowWatchdogRunResponse | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [banner, setBanner] = useState<{ tone: 'error' | 'info'; message: string } | null>(null);
@@ -966,79 +958,27 @@ function WorkflowJobsPageContent() {
     }) ?? [];
   const activeWorkCount = activeOrderRows.length + activeRepoJobs.length;
   const inspectedOrder = data?.inspectedOrder ?? null;
+  const exactInspectedOrder = selectedOrderId && inspectedOrder?.requestedOrderId === selectedOrderId &&
+    inspectedOrder.orderRow?.orderId === selectedOrderId &&
+    ['orderId', 'order_id'].includes(inspectedOrder?.resolvedVia ?? '');
   const inspectedHasW2A = inspectedOrder?.jobs.some((job) => job.stage === '2A') ?? false;
   const inspectionDiagnosis = deriveInspectionDiagnosis(inspectedOrder);
 
-  const handleRecoverStuckW3 = async () => {
-    if (!inspectionDiagnosis?.canRecoverW3 || !inspectionDiagnosis.jobId || !inspectedOrder?.orderRow?.orderId) {
-      return;
-    }
-
-    setRecoveringJobId(inspectionDiagnosis.jobId);
-    try {
-      const regenerateResponse = await fetch(
-        `/api/admin/orders/${encodeURIComponent(inspectedOrder.orderRow.orderId)}/regenerate-3`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            regeneration_instructions:
-              'Retried from Workflow Jobs Console',
-          }),
-        },
-      );
-      const regeneratePayload = (await regenerateResponse.json()) as { success?: boolean; error?: string };
-      if (!regenerateResponse.ok || !regeneratePayload.success) {
-        throw new Error(regeneratePayload.error || 'Could not verify the stopped W3 run and queue assembly');
-      }
-
-      await Promise.all([
-        fetchData({
-          orderId: selectedOrderId,
-          stage: selectedStage,
-          status: selectedStatus,
-        }),
-        fetchAlerts({ stage: selectedStage }),
-      ]);
-      setBanner({
-        tone: 'info',
-        message:
-          'Queued W3 assembly with the existing images. ' +
-          'If your router is manual, run it once more so the new W3 job gets picked up.',
-      });
-    } catch (error) {
-      console.error('Failed to recover W3 job:', error);
-      setBanner({
-        tone: 'error',
-        message: error instanceof Error ? error.message : 'Failed to recover the stuck W3 job',
-      });
-    } finally {
-      setRecoveringJobId(null);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="admin-container">
         <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-sm font-medium text-indigo-800">
-              <Workflow className="h-4 w-4" />
-              Workflow Ops Console
-            </div>
-            <h1 className="text-3xl font-bold text-gray-900">Workflow operations</h1>
-            <p className="mt-2 max-w-3xl text-sm text-gray-600">
-              Start here to answer: what is running, what needs attention, and what should I inspect next.
-            </p>
+            <h1 className="admin-title">Operations</h1>
+            <p className="admin-subtitle">Workflow activity, alerts, and health across orders.</p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href="/monitoring" className="inline-flex min-h-11 items-center rounded-lg border border-gray-200 bg-white px-3 text-sm font-semibold hover:bg-gray-100">System health</Link>
             <button
               onClick={handleRunWatchdog}
               disabled={runningWatchdog}
-              className="inline-flex items-center rounded-md border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-800 shadow-sm hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
+              className="admin-button-primary"
             >
               <CheckCircle2 className={`mr-2 h-4 w-4 ${runningWatchdog ? 'animate-pulse' : ''}`} />
               {runningWatchdog ? 'Scanning…' : 'Scan for Stuck Jobs'}
@@ -1076,48 +1016,18 @@ function WorkflowJobsPageContent() {
         )}
 
         {data && (
-          <div className="mb-6 grid gap-4 md:grid-cols-4">
-            <div className="rounded-xl border border-blue-200 bg-white p-5 shadow-sm">
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-700">
-                Active Now
-              </div>
-              <div className="mt-3 text-3xl font-bold text-gray-900">{data.summary.activeCount}</div>
-              <p className="mt-2 text-sm text-gray-600">
-                Running or queued workflows across both tracking systems.
-              </p>
-              {data.summary.activeOrderRowCount > 0 && (
-                <p className="mt-2 text-xs font-medium text-blue-700">
-                  Includes {data.summary.activeOrderRowCount} order-row workflow{data.summary.activeOrderRowCount === 1 ? '' : 's'}.
-                </p>
-              )}
-            </div>
-            <div className="rounded-xl border border-red-200 bg-white p-5 shadow-sm">
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-red-700">
-                Needs Attention
-              </div>
-              <div className="mt-3 text-3xl font-bold text-gray-900">{attentionCount}</div>
-              <p className="mt-2 text-sm text-gray-600">
-                Failed, dead-lettered, or retry-waiting jobs.
-              </p>
-            </div>
-            <div className="rounded-xl border border-rose-200 bg-white p-5 shadow-sm">
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-rose-700">
-                Watchdog Alerts
-              </div>
-              <div className="mt-3 text-3xl font-bold text-gray-900">{openAlertCount}</div>
-              <p className="mt-2 text-sm text-gray-600">
-                Durable alerts from watchdog checks.
-              </p>
-            </div>
-            <div className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
-                Finished
-              </div>
-              <div className="mt-3 text-3xl font-bold text-gray-900">{data.summary.succeededCount}</div>
-              <p className="mt-2 text-sm text-gray-600">
-                Visible completed jobs across the current filter set.
-              </p>
-            </div>
+          <div className="mb-5">
+            <p className="mb-2 text-sm font-semibold text-gray-600">Current view</p>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-3 rounded-xl border border-gray-200 bg-white p-3 sm:grid-cols-4 sm:p-4">
+            {[
+              { label: 'Active work', count: data.summary.activeCount },
+              { label: 'Jobs needing attention', count: attentionCount },
+              { label: 'Open watchdog alerts', count: openAlertCount },
+              { label: 'Finished in this view', count: data.summary.succeededCount },
+            ].map(({ label, count }) => <div key={label} className="px-1">
+              <dt className="text-sm text-gray-600">{label}</dt><dd className="text-2xl font-semibold">{count}</dd>
+            </div>)}
+            </dl>
           </div>
         )}
 
@@ -1127,7 +1037,7 @@ function WorkflowJobsPageContent() {
               <div>
                 <h2 className="text-lg font-semibold text-gray-900">Active work</h2>
                 <p className="mt-1 text-sm text-gray-600">
-                  Orders that are currently queued or processing. This is the first place to look when Active Now is nonzero.
+                  Orders that are currently queued or processing.
                 </p>
               </div>
               <div className="text-sm font-medium text-gray-600">
@@ -1498,25 +1408,11 @@ function WorkflowJobsPageContent() {
                 <div className="flex flex-wrap gap-3">
                   {inspectedOrder.orderRow?.orderId && (
                     <Link
-                      href={`/orders/${inspectedOrder.orderRow.orderId}`}
+                      href={'/orders/' + encodeURIComponent(inspectedOrder.orderRow.orderId) + (exactInspectedOrder ? '?panel=workflow' : '')}
                       className="inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
                     >
-                      Open Order Detail
+                      {exactInspectedOrder ? 'Open order workflow details' : 'Open book ' + inspectedOrder.orderRow.orderId}
                     </Link>
-                  )}
-                  {inspectionDiagnosis?.canRecoverW3 && (
-                    <button
-                      onClick={handleRecoverStuckW3}
-                      disabled={recoveringJobId === inspectionDiagnosis.jobId}
-                      className="inline-flex items-center rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {recoveringJobId === inspectionDiagnosis.jobId ? (
-                        <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <AlertTriangle className="mr-2 h-4 w-4" />
-                      )}
-                      Recover Stuck W3
-                    </button>
                   )}
                   {inspectedHasW2A && (
                     <Link

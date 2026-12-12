@@ -8,7 +8,7 @@ interface AnalyticsFiltersProps {
   filters: AnalyticsFiltersState;
   onFiltersChange: (filters: AnalyticsFiltersState) => void;
   onRefresh: () => void;
-  lastRefresh: Date;
+  lastRefresh: Date | null;
   autoRefresh: boolean;
   onAutoRefreshChange: (enabled: boolean) => void;
   onExport: (format: 'csv' | 'json') => void;
@@ -105,12 +105,13 @@ export default function AnalyticsFilters({
 
         {filters.bookId !== undefined && (
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">Book ID</label>
+            <label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="analytics-book">Book ID</label>
             <input
               type="text"
+              id="analytics-book"
               value={filters.bookId || ''}
               onChange={(event) =>
-                onFiltersChange({ ...filters, bookId: event.target.value || undefined })
+                onFiltersChange({ ...filters, bookId: event.target.value })
               }
               placeholder="Filter by book ID"
               className="w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -147,8 +148,8 @@ export default function AnalyticsFilters({
         </div>
       </div>
 
-      <div className="mt-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={onRefresh}
             className="flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-white transition-colors hover:bg-blue-700"
@@ -167,12 +168,12 @@ export default function AnalyticsFilters({
             <span className="text-sm text-gray-700">Auto-refresh (5 min)</span>
           </label>
 
-          <span className="text-sm text-gray-500">
-            Last updated: {lastRefresh.toLocaleTimeString()}
-          </span>
+          {lastRefresh && <span className="text-sm text-gray-500">
+            Last refreshed: {lastRefresh.toLocaleTimeString()}
+          </span>}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => onExport('csv')}
             className="flex items-center gap-2 rounded-md bg-gray-100 px-4 py-2 text-gray-700 transition-colors hover:bg-gray-200"

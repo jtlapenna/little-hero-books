@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "5ff17ef6e7374cca5bb2b5bdb1339272c3fafbc31e403dc6db2fbe68e99bcf86",
+  "sourceSnapshotSha256": "7fdc8a5ff1f2beae9356bde0f93cc10e1d09effab38af323be8640c1823fbfcd",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -122,6 +122,11 @@
     "back-end/src/app/api/webhooks/workflow-2a-complete/route.ts",
     "back-end/src/app/login/page.tsx",
     "back-end/src/app/orders/[orderId]/page.tsx",
+    "back-end/src/components/assets/asset-grid.tsx",
+    "back-end/src/components/orders/attention-queue.tsx",
+    "back-end/src/components/orders/orders-queue.tsx",
+    "back-end/src/components/orders/orders-table.tsx",
+    "back-end/src/components/orders/review-queue.tsx",
     "back-end/src/components/orders/updated-test-book-copy.tsx",
     "back-end/src/components/stages/gelato-release-review.tsx",
     "back-end/src/components/stages/gelato-stage.tsx",
@@ -134,6 +139,8 @@
     "back-end/src/components/ui/conditional-navigation.tsx",
     "back-end/src/components/ui/manual-review-alert.tsx",
     "back-end/src/components/ui/navigation.tsx",
+    "back-end/src/components/workflow/order-workflow-details.tsx",
+    "back-end/src/components/workflow/w2a-recovery.tsx",
     "back-end/src/lib/access-boundary.ts",
     "back-end/src/lib/admin-auth-policy.ts",
     "back-end/src/lib/admin-auth.ts",
@@ -633,7 +640,7 @@
     {
       "path": "back-end/scripts/test-admin-auth.ts",
       "kind": "source",
-      "sha256": "c5ae0b876948fe6d63b8fa1120a82a0d919869895e015c0ca0e6cd59806ba20f"
+      "sha256": "8d86878f56bf5211d0799c5a72d1dad686c9905e4838c0601930eb86630cdc7b"
     },
     {
       "path": "back-end/scripts/test-admin-login.ts",
@@ -688,7 +695,7 @@
     {
       "path": "back-end/scripts/test-book-operator-transitions.ts",
       "kind": "source",
-      "sha256": "a779812a9f6a33d86309841457378737ce8329cc56e1e88b7e5b80fbac1e5977"
+      "sha256": "3abfdeb8ee387fe1f3c867998bc165345b6868927c29a74b22e8dc1d3a65620d"
     },
     {
       "path": "back-end/scripts/test-book-reassembly.ts",
@@ -1078,12 +1085,12 @@
     {
       "path": "back-end/src/app/admin/csv-upload/page.tsx",
       "kind": "source",
-      "sha256": "a52a588fa0c83d7f3d5f113cbe660c3cd7920d496251510c15e628f5271f0d8b"
+      "sha256": "67cfe927c043ba38dc86e1c647b175eb792fd2ee73517b67f0aa8fc5cd92245c"
     },
     {
       "path": "back-end/src/app/admin/w2a-recovery/page.tsx",
       "kind": "source",
-      "sha256": "a72f4e6601aa0203d21738a342b1cdbd8a3c7442564fa180067ce8f5da7986b6"
+      "sha256": "ddae392f425ec2e970dbe97fc47cfd09261afa2c7925f58a284bd212a8e2314b"
     },
     {
       "path": "back-end/src/app/admin/w3-calibration/page.tsx",
@@ -1093,7 +1100,7 @@
     {
       "path": "back-end/src/app/admin/workflow-jobs/page.tsx",
       "kind": "source",
-      "sha256": "ab9c501c0a2c53ca2aebb439ea283943bc57bf69246833d6d0e7af73743d5586"
+      "sha256": "d11aaf62ea657840fe47a99efa1c2a211288d983431f37e6f0cad58457e6aac4"
     },
     {
       "path": "back-end/src/app/api/admin/amazon-orders/upload-csv/route.ts",
@@ -1118,7 +1125,7 @@
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-3/route.ts",
       "kind": "source",
-      "sha256": "c98fef4fd26e5b31f47a2797d46ebad5b06677e93a710754f91b9d50e84f0384"
+      "sha256": "07309e16b4ad84de5c532f9bc0924e0ab12386e3713ca2fd6617324b97d9c20e"
     },
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-4/route.ts",
@@ -1333,7 +1340,32 @@
     {
       "path": "back-end/src/app/orders/[orderId]/page.tsx",
       "kind": "source",
-      "sha256": "8db9c2be505eb2bb8ea8f9c1b4050ef316a56cb9d1db94c8db9ef525040e5af0"
+      "sha256": "e5699e3d853189ab9ced35cf2a0a7816edcdeb8986611eee1af15c67915567b6"
+    },
+    {
+      "path": "back-end/src/components/assets/asset-grid.tsx",
+      "kind": "source",
+      "sha256": "51fde90a819b692792bc867ab3056ee2000f5bcbf18da18e5c5dcdce9c5b9a3d"
+    },
+    {
+      "path": "back-end/src/components/orders/attention-queue.tsx",
+      "kind": "source",
+      "sha256": "998f2677f421ce69b4c52dec55e773d3ba7fbedc3dff1658b268775de89ad998"
+    },
+    {
+      "path": "back-end/src/components/orders/orders-queue.tsx",
+      "kind": "source",
+      "sha256": "d0dbe9bac8abf9df0328e3034120ba69587040d1c4821fcedb2dd92f8eb4c1a2"
+    },
+    {
+      "path": "back-end/src/components/orders/orders-table.tsx",
+      "kind": "source",
+      "sha256": "c3f1c85e4d94be63a292edfc4a756e1b2870587c402fad125ce485eaa59aec66"
+    },
+    {
+      "path": "back-end/src/components/orders/review-queue.tsx",
+      "kind": "source",
+      "sha256": "67845f0c0f351e77eb622ee362f427d0ca8e1fa41d35b09278d1dd546ba8ac48"
     },
     {
       "path": "back-end/src/components/orders/updated-test-book-copy.tsx",
@@ -1358,7 +1390,7 @@
     {
       "path": "back-end/src/components/stages/post-pdf-stage.tsx",
       "kind": "source",
-      "sha256": "f9a3e375cb6e7ae6d5dd7f3304dc9ece59d76e3e9dea86360261bfaa7687a841"
+      "sha256": "fdec240cf2f76719339a06f76eaab2648f8244149a61ac93e7636ee19ceeade5"
     },
     {
       "path": "back-end/src/components/stages/workflow-test-print-review.tsx",
@@ -1393,7 +1425,17 @@
     {
       "path": "back-end/src/components/ui/navigation.tsx",
       "kind": "source",
-      "sha256": "fb1eef27a987b9e188872e711f8fffa692207d507b03cc2d8bd3db70594d705d"
+      "sha256": "e5368fbd5b2f82fde17c475533314b6a6668b7e592a0beaa0e62d2820625879f"
+    },
+    {
+      "path": "back-end/src/components/workflow/order-workflow-details.tsx",
+      "kind": "source",
+      "sha256": "fe8ac6623aeda4fe8ab0380addcb478ba520a5ae35a0dc8490bc8a2118fc3081"
+    },
+    {
+      "path": "back-end/src/components/workflow/w2a-recovery.tsx",
+      "kind": "source",
+      "sha256": "7793314fe7ccf948987f876278146ee4e480eb79e9785c66a33a7420fd7db8c1"
     },
     {
       "path": "back-end/src/lib/access-boundary.ts",
@@ -1453,7 +1495,7 @@
     {
       "path": "back-end/src/lib/book-review-invalidation.ts",
       "kind": "source",
-      "sha256": "4191495834e766c8cc325980bca24da45abdaf54bcd672f1759feccb3141bdce"
+      "sha256": "cf1717d58c4d31d2dbdb313dfd855f4fd08fd8e163b5a4f3686ae3a4ed65ac96"
     },
     {
       "path": "back-end/src/lib/book-review-ownership.ts",
@@ -2253,12 +2295,12 @@
     {
       "path": "docs/security/book-layout-source-evidence-2026-10-30/test-verifier.py",
       "kind": "evidence",
-      "sha256": "df5e5cffcd114ea7ebb994c67bb39c89b487a85cb7f98702e170243928dafcb5"
+      "sha256": "a1eb854931f02bcd1f73c5d338b37c59fdd288c9a80ffa7fada54c0b4584564d"
     },
     {
       "path": "docs/security/book-layout-source-evidence-2026-10-30/verify.py",
       "kind": "evidence",
-      "sha256": "d82fedb430a61139773c172c91a2644519fe52c659b8e0a46c75fa26153a00df"
+      "sha256": "8b218cbb2c186fd41ff2c84bb1a7c2f45add38769429439006581a65ce331942"
     },
     {
       "path": "docs/security/lhl-cron-source-evidence-2026-10-23/manifest.json",

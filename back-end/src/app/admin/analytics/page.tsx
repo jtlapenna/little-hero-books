@@ -26,11 +26,12 @@ export default function AnalyticsPage() {
       startDate: start.toISOString().split('T')[0],
       endDate: end.toISOString().split('T')[0],
       isTest: 'production',
+      bookId: '',
       historyScope: 'all',
       groupBy: 'day',
     };
   });
-  const [lastRefresh, setLastRefresh] = useState(new Date());
+  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
 
   useEffect(() => {
@@ -80,10 +81,10 @@ export default function AnalyticsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <div className="mx-auto max-w-7xl">
+    <div className="min-h-screen bg-gray-50">
+      <div className="admin-container">
         <div className="mb-6">
-          <h1 className="mb-2 text-3xl font-bold text-gray-900">Analytics & Reporting</h1>
+          <h1 className="admin-title mb-2">Analytics</h1>
           <p className="text-gray-600">
             {filters.historyScope === 'all'
               ? 'Operations dashboard across live and archived history.'
@@ -94,19 +95,20 @@ export default function AnalyticsPage() {
         </div>
 
         <div className="mb-6 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="mb-1 text-lg font-semibold text-gray-900">Data View</h2>
               <p className="text-sm text-gray-600">
                 Production data is the default. Switch views when you want QA or mixed-history context.
               </p>
             </div>
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => setFilters({ ...filters, isTest: 'all' })}
+                aria-pressed={filters.isTest === 'all'}
                 className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${
                   filters.isTest === 'all'
-                    ? 'bg-blue-600 text-white'
+                    ? 'bg-[var(--admin-accent)] text-white'
                     : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 }`}
               >
@@ -114,9 +116,10 @@ export default function AnalyticsPage() {
               </button>
               <button
                 onClick={() => setFilters({ ...filters, isTest: 'test' })}
+                aria-pressed={filters.isTest === 'test'}
                 className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${
                   filters.isTest === 'test'
-                    ? 'bg-purple-600 text-white'
+                    ? 'bg-[var(--admin-accent)] text-white'
                     : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 }`}
               >
@@ -124,9 +127,10 @@ export default function AnalyticsPage() {
               </button>
               <button
                 onClick={() => setFilters({ ...filters, isTest: 'production' })}
+                aria-pressed={filters.isTest === 'production'}
                 className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${
                   filters.isTest === 'production'
-                    ? 'bg-green-600 text-white'
+                    ? 'bg-[var(--admin-accent)] text-white'
                     : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 }`}
               >
@@ -151,9 +155,10 @@ export default function AnalyticsPage() {
             <nav className="flex -mb-px">
               <button
                 onClick={() => setActiveTab('overview')}
+                aria-pressed={activeTab === 'overview'}
                 className={`border-b-2 px-6 py-3 text-sm font-medium ${
                   activeTab === 'overview'
-                    ? 'border-blue-500 text-blue-600'
+                    ? 'border-[var(--admin-accent)] text-[var(--admin-accent)]'
                     : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
                 }`}
               >
@@ -161,9 +166,10 @@ export default function AnalyticsPage() {
               </button>
               <button
                 onClick={() => setActiveTab('customizations')}
+                aria-pressed={activeTab === 'customizations'}
                 className={`border-b-2 px-6 py-3 text-sm font-medium ${
                   activeTab === 'customizations'
-                    ? 'border-blue-500 text-blue-600'
+                    ? 'border-[var(--admin-accent)] text-[var(--admin-accent)]'
                     : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
                 }`}
               >
@@ -172,11 +178,11 @@ export default function AnalyticsPage() {
             </nav>
           </div>
 
-          <div className="p-6">
+          <div className="p-3 sm:p-6">
             {activeTab === 'overview' ? (
-              <OverviewTab filters={filters} key={lastRefresh.getTime()} />
+              <OverviewTab filters={filters} key={lastRefresh?.getTime() ?? 0} />
             ) : (
-              <CustomizationsTab filters={filters} key={lastRefresh.getTime()} />
+              <CustomizationsTab filters={filters} key={lastRefresh?.getTime() ?? 0} />
             )}
           </div>
         </div>
