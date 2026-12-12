@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "fd48b0b65280d96cc1532f7bb41a5f682c41a977115c4dc3223734ff7bfebeae",
+  "sourceSnapshotSha256": "4dd84667615b31141352378ba8dd0bcfe1d5745855a294cf6b4dea47b68bd574",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -1297,7 +1297,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/replace-image/route.ts",
       "kind": "source",
-      "sha256": "24135c1ca958d2a008e95e49be5c2fa8c308ed6791789a5788119d8feda9b162"
+      "sha256": "99be21dbee208cc711b89d6b91d0768a2cefd8187cb8b6f49ce2be1b93094aa2"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/reset/route.ts",
@@ -1352,7 +1352,7 @@
     {
       "path": "back-end/src/components/stages/post-pdf-stage.tsx",
       "kind": "source",
-      "sha256": "14ec5a0366390bf5440140eee18074eabf01a00b71fc404034ddd88de10db83d"
+      "sha256": "5c59170ffdd13bef4679b8f49c0f3718a7f8f99aed41da1b483230b9d2a9a67f"
     },
     {
       "path": "back-end/src/components/stages/workflow-test-print-review.tsx",
@@ -1832,7 +1832,7 @@
     {
       "path": "back-end/src/lib/pose-auto-flip.ts",
       "kind": "source",
-      "sha256": "6f2c9e085670fad577eaad5bbccbd425d00fdaad3feac17e986de505659d7e71"
+      "sha256": "e8b7faf5b0f942d8971560f603a819f950d67c41b161837b5612786681080015"
     },
     {
       "path": "back-end/src/lib/preview-canonicals.ts",

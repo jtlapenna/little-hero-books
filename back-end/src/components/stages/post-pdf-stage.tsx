@@ -481,18 +481,23 @@ export function PostPdfStage({
   useEffect(() => {
     let isMounted = true;
     let inFlight = false;
-    let queuedReplacement: string | undefined;
+    let reloadQueued = false;
+    const replacementRevisions = new Map<string, number>();
     let intervalId: NodeJS.Timeout | null = null;
 
-    const loadPages = async (replacedPage?: string) => {
+    const loadPages = async (replacedPage?: string, force = false) => {
       if (!isMounted) return;
+      if (replacedPage) {
+        const previous = replacementRevisions.get(replacedPage) ?? 0;
+        replacementRevisions.set(replacedPage, Math.max(Date.now(), previous + 1));
+      }
       if (inFlight) {
-        if (replacedPage) queuedReplacement = replacedPage;
+        if (replacedPage) reloadQueued = true;
         return;
       }
 
       // Once pages are ready, reload only after an explicit replacement.
-      if (imagesFoundRef.current && !replacedPage) {
+      if (imagesFoundRef.current && !replacedPage && !force) {
         console.log('[Pages] Images already found, skipping reload');
         // Make sure loading state is false if we're skipping
         setLoadingPages(false);
@@ -500,6 +505,7 @@ export function PostPdfStage({
       }
 
       inFlight = true;
+      const loadedRevisions = new Map(replacementRevisions);
       if (!pagesLoadedRef.current) setLoadingPages(true);
       setPagesError(null);
 
@@ -1022,15 +1028,13 @@ export function PostPdfStage({
             coverR2Key;
         }
 
-        if (replacedPage) {
-          const page = pageData.find(entry => entry.pageLabel === replacedPage);
-          if (page) {
-            const revision = Date.now();
-            const sources = (page.reviewImageSources ?? [page.previewImageUrl]).map(source =>
-              source.startsWith('/api/assets/') ? `${source}?v=${revision}` : source);
-            page.reviewImageSources = sources;
-            page.previewImageUrl = sources[0];
-          }
+        for (const page of pageData) {
+          const revision = loadedRevisions.get(page.pageLabel);
+          if (!revision) continue;
+          const sources = (page.reviewImageSources ?? [page.previewImageUrl]).map(source =>
+            source.startsWith('/api/assets/') ? `${source}?v=${revision}` : source);
+          page.reviewImageSources = sources;
+          page.previewImageUrl = sources[0];
         }
         const currentPagesData = JSON.stringify(pageData);
         const pagesChanged = currentPagesData !== lastPagesDataRef.current;
@@ -1198,10 +1202,9 @@ export function PostPdfStage({
         setLoadingPages(false);
       } finally {
         inFlight = false;
-        if (queuedReplacement && isMounted) {
-          const nextPage = queuedReplacement;
-          queuedReplacement = undefined;
-          void loadPages(nextPage);
+        if (reloadQueued && isMounted) {
+          reloadQueued = false;
+          void loadPages(undefined, true);
         }
       }
     };

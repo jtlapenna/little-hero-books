@@ -1,5 +1,5 @@
 import { AUTO_FLIP_SUPPORTED_POSES } from '@/lib/auto-flip-pose';
-import { detectImageFormat, flipPngHorizontally, normalizeHighBitDepthPng } from '@/lib/image-flip';
+import { detectImageFormat, flipPngHorizontally } from '@/lib/image-flip';
 import { encode } from 'fast-png';
 import jpeg from 'jpeg-js';
 
@@ -34,7 +34,7 @@ export async function transformPoseUploadBuffer(input: {
 
   if (input.preserveOrientation || !shouldAutoFlipPoseUpload(stage, poseNumber)) {
     return {
-      buffer: format === 'png' ? normalizeHighBitDepthPng(buffer) : buffer,
+      buffer,
       flipped: false,
       format,
       contentType: format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png',
@@ -43,7 +43,7 @@ export async function transformPoseUploadBuffer(input: {
 
   if (format === 'png') {
     return {
-      buffer: flipPngHorizontally(normalizeHighBitDepthPng(buffer)),
+      buffer: flipPngHorizontally(buffer),
       flipped: true,
       format,
       contentType: 'image/png',

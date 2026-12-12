@@ -18,64 +18,88 @@ export function ensurePngBuffer(buf: Buffer, label: string): Buffer {
   throw new Error(`UNSUPPORTED_IMAGE_FORMAT:${label}:${fmt}`);
 }
 
-/** Convert sample values before algorithms that use 8-bit color and alpha thresholds. */
-export function decodePngFor8BitProcessing(input: Uint8Array) {
-  const decoded = decode(input);
-  if (!(decoded.data instanceof Uint16Array)) return decoded;
+const PNG_HEADER_END = 33;
+const PNG_COLOR_CHUNKS = new Set(['cHRM', 'gAMA', 'iCCP', 'sRGB', 'cICP']);
 
-  const { data, channels, transparency } = decoded;
-  if (transparency?.length && (channels === 1 || channels === 3)) {
-    const output = new Uint8Array(decoded.width * decoded.height * 4);
-    for (let src = 0, dst = 0; src < data.length; src += channels, dst += 4) {
-      const red = data[src];
-      const green = channels === 3 ? data[src + 1] : red;
-      const blue = channels === 3 ? data[src + 2] : red;
-      const transparent = red === transparency[0] &&
-        (channels === 1 || (green === transparency[1] && blue === transparency[2]));
-      output[dst] = Math.round(red / 257);
-      output[dst + 1] = Math.round(green / 257);
-      output[dst + 2] = Math.round(blue / 257);
-      output[dst + 3] = transparent ? 0 : 255;
-    }
-    return { ...decoded, data: output, channels: 4, depth: 8 as const, transparency: undefined };
+function readPngChunksBeforeImageData(input: Uint8Array) {
+  const chunks: Array<{ type: string; offset: number; bytes: Uint8Array }> = [];
+  const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
+  for (let offset = PNG_HEADER_END; offset <= input.length - 12;) {
+    const size = view.getUint32(offset);
+    if (size > input.length - offset - 12) break;
+    const type = String.fromCharCode(...input.subarray(offset + 4, offset + 8));
+    if (type === 'IDAT' || type === 'IEND') break;
+    const end = offset + size + 12;
+    chunks.push({ type, offset, bytes: input.subarray(offset, end) });
+    offset = end;
   }
-
-  return { ...decoded, data: Uint8Array.from(data, sample => Math.round(sample / 257)), depth: 8 as const };
+  return chunks;
 }
 
-export function normalizeHighBitDepthPng(input: Buffer): Buffer {
-  // The standard PNG header stores its bit depth immediately after width and height.
-  if (detectImageFormat(input) !== 'png' || input[24] !== 16) return input;
-  const { width, height, channels, depth, data } = decodePngFor8BitProcessing(input);
-  return Buffer.from(encode({ width, height, channels, depth, data }));
+function decodeWithColorKey(input: Uint8Array) {
+  const colorType = input[25];
+  const keySize = colorType === 0 ? 2 : colorType === 2 ? 6 : 0;
+  const colorKey = keySize ? readPngChunksBeforeImageData(input)
+    .find(chunk => chunk.type === 'tRNS' && chunk.bytes.length === 12 + keySize) : undefined;
+  if (!colorKey) return { decoded: decode(input), colorKey: undefined };
+
+  // Treat tRNS as a channel key, including in images with fewer than three pixels.
+  const end = colorKey.offset + colorKey.bytes.length;
+  const withoutKey = Buffer.concat([input.subarray(0, colorKey.offset), input.subarray(end)]);
+  return { decoded: decode(withoutKey), colorKey: colorKey.bytes };
+}
+
+export function preservePngColorMetadata(input: Uint8Array, encoded: Uint8Array, colorKey?: Uint8Array): Buffer {
+  const metadata = readPngChunksBeforeImageData(input).filter(chunk => PNG_COLOR_CHUNKS.has(chunk.type));
+  const prefix = metadata.map(chunk => chunk.bytes);
+  if (colorKey) prefix.push(colorKey);
+  return Buffer.concat([encoded.subarray(0, PNG_HEADER_END), ...prefix, encoded.subarray(PNG_HEADER_END)]);
+}
+
+/** Convert sample values before algorithms that use 8-bit color and alpha thresholds. */
+export function decodePngFor8BitProcessing(input: Uint8Array) {
+  const { decoded, colorKey } = decodeWithColorKey(input);
+  const { data, channels } = decoded;
+  const toByte = data instanceof Uint16Array
+    ? (value: number) => Math.round(value / 257)
+    : (value: number) => value;
+  if (colorKey && decoded.depth >= 8) {
+    const key = new DataView(colorKey.buffer, colorKey.byteOffset + 8, 2 * channels);
+    const outputChannels = channels + 1;
+    const output = new Uint8Array(decoded.width * decoded.height * outputChannels);
+    for (let src = 0, dst = 0; src < data.length; src += channels, dst += outputChannels) {
+      let transparent = true;
+      for (let channel = 0; channel < channels; channel++) {
+        const value = data[src + channel];
+        output[dst + channel] = toByte(value);
+        if (value !== key.getUint16(channel * 2)) transparent = false;
+      }
+      output[dst + channels] = transparent ? 0 : 255;
+    }
+    return { ...decoded, data: output, channels: outputChannels, depth: 8 as const };
+  }
+
+  if (!(data instanceof Uint16Array)) return decoded;
+  return { ...decoded, data: Uint8Array.from(data, toByte), depth: 8 as const };
 }
 
 // Flip PNG bytes horizontally in a runtime-safe way.
 export function flipPngHorizontally(imageBuffer: Buffer): Buffer {
-  const decoded = decode(imageBuffer);
-  const { width, height, data, channels } = decoded;
-  const bytesPerPixel = channels;
-  const rowLength = width * bytesPerPixel;
+  const { decoded, colorKey } = decodeWithColorKey(imageBuffer);
+  const { width, height, data, channels, depth } = decoded;
+  const rowLength = width * channels;
   const flippedData = data.slice();
 
   for (let y = 0; y < height; y++) {
     const rowStart = y * rowLength;
     for (let x = 0; x < width; x++) {
-      const srcOff = rowStart + x * bytesPerPixel;
-      const tgtOff = rowStart + (width - 1 - x) * bytesPerPixel;
-      for (let c = 0; c < bytesPerPixel; c++) {
+      const srcOff = rowStart + x * channels;
+      const tgtOff = rowStart + (width - 1 - x) * channels;
+      for (let c = 0; c < channels; c++) {
         flippedData[tgtOff + c] = data[srcOff + c];
       }
     }
   }
 
-  return Buffer.from(
-    encode({
-      width,
-      height,
-      data: flippedData,
-      depth: decoded.depth,
-      channels,
-    }),
-  );
+  return preservePngColorMetadata(imageBuffer, encode({ width, height, data: flippedData, depth, channels }), colorKey);
 }

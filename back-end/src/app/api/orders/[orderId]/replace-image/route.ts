@@ -577,14 +577,15 @@ export async function POST(
 
       // Update Cloudflare Images URLs in pagePreviewImages with new upload
       // If Cloudflare upload succeeded, update with new data; otherwise clear old data
+      const backendUrl = resolveCanonicalBackendBaseUrl();
       const updateCloudflareInPagePreview = (previewImages: any[]) => {
         if (!Array.isArray(previewImages)) return previewImages;
         return previewImages.map((img: any) => {
           if (Number(img.pageNumber) === pageNumber) {
             const updated: any = {
               ...img,
-              // Always update r2Key to ensure it's current
-              r2Key: r2Key,
+              r2Key,
+              imageUrl: `${backendUrl}/api/assets/${r2Key}`,
             };
             
             // Update Cloudflare Images data if upload succeeded
@@ -1030,44 +1031,8 @@ export async function POST(
     const isCharacterAsset = originalKey.includes('/characters/');
     const bucket = isCharacterAsset ? R2_PUBLIC_BUCKET : R2_ORDERS_BUCKET;
 
-    // IMPORTANT: Only delete the file that's currently in the manifest entry
-    // We do NOT delete other retry files (e.g., pose03_r1.png) that might exist but aren't
-    // referenced in the manifest. Workflows may have created multiple retry files, and we
-    // should only remove the one that's being replaced.
-    // 
-    // For missing poses, there's no old file to delete, so skip this step.
-    // 
-    // Example scenario:
-    // - Manifest has approvedKey: "pose03_r2.png" (current active file)
-    // - R2 might also have: pose03.png, pose03_r1.png, pose03_r2.png
-    // - We delete ONLY pose03_r2.png (the one in manifest)
-    // - We upload to pose03.png (canonical name)
-    // - pose03_r1.png is left untouched (legitimate workflow retry file)
-    if (!isMissingPose && r2Key !== originalKey) {
-      console.log(`[Replace Image API] Deleting old file from manifest (may have retry suffix): ${bucket}/${r2Key}`);
-      console.log(`[Replace Image API] Note: Only deleting the file referenced in manifest entry. Other retry files (if any) will remain untouched.`);
-      try {
-        await deleteObject(bucket, r2Key);
-        console.log(`[Replace Image API] Old file ${r2Key} deleted successfully`);
-      } catch (deleteError: any) {
-        // Log error but don't fail the upload - the new file should still be uploaded
-        // If the old file doesn't exist (404), that's fine - it might have already been deleted
-        if (deleteError.message?.includes('404') || deleteError.message?.includes('Not Found')) {
-          console.log(`[Replace Image API] Old file ${r2Key} not found (may have already been deleted), continuing...`);
-        } else {
-          console.error(`[Replace Image API] Error deleting old file ${r2Key}:`, deleteError);
-          // Continue with upload even if delete fails
-        }
-      }
-    } else if (isMissingPose) {
-      console.log(`[Replace Image API] Missing pose - no old file to delete, will create new file at ${originalKey}`);
-    } else {
-      console.log(`[Replace Image API] Manifest key matches original key (${r2Key}), no old file to delete`);
-    }
-
-    // Note: We don't need to explicitly delete the file at originalKey location because
-    // putObject will overwrite it. We also don't search for or delete other retry files
-    // (e.g., pose03_r1.png) that might exist - those are legitimate workflow artifacts.
+    // Keep the current asset available until the replacement and its manifest are saved.
+    const obsoleteKey = !isMissingPose && r2Key !== originalKey ? r2Key : null;
 
     // Handle file upload: either from form data or copy from temporary location
     let fileBuffer: ArrayBuffer | Uint8Array;
@@ -1139,14 +1104,6 @@ export async function POST(
       await putObject(bucket, originalKey, fileBuffer, transformedUpload.contentType);
       console.log(`[Replace Image API] File copied successfully`);
       
-      // Delete temporary file
-      try {
-        await deleteObject(R2_ORDERS_BUCKET, temporaryR2Key);
-        console.log(`[Replace Image API] Temporary file deleted: ${temporaryR2Key}`);
-      } catch (deleteError: any) {
-        console.warn(`[Replace Image API] Error deleting temporary file (may not exist):`, deleteError);
-        // Continue even if delete fails
-      }
     } else if (file) {
       // Upload new file from form data (overwrites existing original file, not retry file)
     console.log(`[Replace Image API] Uploading new file to ${bucket}/${originalKey}`);
@@ -1223,6 +1180,7 @@ export async function POST(
 
     // If this was an accepted revision (temporaryR2Key provided), remove from pending revisions
     const revisions = ensureManifestRevisions(manifest);
+    let temporaryCloudflareImageId: string | undefined;
     if (temporaryR2Key) {
       const poseNN = String(poseNumber).padStart(2, '0');
       const poseKey = `pose${poseNN}`;
@@ -1246,39 +1204,8 @@ export async function POST(
           jobId: pendingRevision.jobId,
         });
         
-        // Clean up Cloudflare Images entry if it exists (since we're accepting, we don't need the temporary preview)
-        if (pendingRevision.cloudflareImageId) {
-          try {
-            const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-            const apiToken = process.env.CLOUDFLARE_IMAGES_API_TOKEN;
+        temporaryCloudflareImageId = pendingRevision.cloudflareImageId ?? undefined;
 
-            if (accountId && apiToken) {
-              console.log(`[Replace Image API] Deleting temporary Cloudflare Images entry: ${pendingRevision.cloudflareImageId}`);
-              
-              const deleteResponse = await fetch(
-                `https://api.cloudflare.com/client/v4/accounts/${accountId}/images/v1/${pendingRevision.cloudflareImageId}`,
-                {
-                  method: 'DELETE',
-                  headers: {
-                    'Authorization': `Bearer ${apiToken}`,
-                  },
-                }
-              );
-
-              if (deleteResponse.ok) {
-                console.log(`[Replace Image API] ✅ Successfully deleted temporary Cloudflare Images entry`);
-              } else {
-                const errorText = await deleteResponse.text();
-                console.warn(`[Replace Image API] Cloudflare Images delete failed (${deleteResponse.status}): ${errorText}`);
-                // Continue - file replacement was successful
-              }
-            }
-          } catch (error: any) {
-            console.warn(`[Replace Image API] Error deleting Cloudflare Images entry:`, error);
-            // Continue - file replacement was successful
-          }
-        }
-        
         // Remove from pending
         delete revisions.pending[poseKey];
         console.log(`[Replace Image API] Moved revision from pending to history for pose ${poseNumber}`);
@@ -1293,6 +1220,39 @@ export async function POST(
       updatedManifestJson,
       'application/json'
     );
+
+    if (obsoleteKey) {
+      try {
+        await deleteObject(bucket, obsoleteKey);
+      } catch (error) {
+        console.warn('[Replace Image API] Could not remove obsolete pose preview:', error);
+      }
+    }
+    if (temporaryR2Key) {
+      try {
+        await deleteObject(R2_ORDERS_BUCKET, temporaryR2Key);
+      } catch (error) {
+        console.warn('[Replace Image API] Could not remove temporary pose preview:', error);
+      }
+    }
+
+    if (temporaryCloudflareImageId) {
+      try {
+        const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+        const apiToken = process.env.CLOUDFLARE_IMAGES_API_TOKEN;
+        if (accountId && apiToken) {
+          const response = await fetch(
+            `https://api.cloudflare.com/client/v4/accounts/${accountId}/images/v1/${temporaryCloudflareImageId}`,
+            { method: 'DELETE', headers: { Authorization: `Bearer ${apiToken}` } },
+          );
+          if (!response.ok) {
+            console.warn('[Replace Image API] Could not remove temporary Cloudflare preview:', response.status);
+          }
+        }
+      } catch (error) {
+        console.warn('[Replace Image API] Could not remove temporary Cloudflare preview:', error);
+      }
+    }
 
     // CRITICAL: If this is a preBria replacement, clear the corresponding 2B manifest entry
     // This forces 2B workflow to reprocess the pose with the new image

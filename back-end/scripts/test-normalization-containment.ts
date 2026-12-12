@@ -4,7 +4,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import { crc32 } from 'node:zlib';
 import {decode, encode} from 'fast-png';
-import { flipPngHorizontally } from '../src/lib/image-flip';
+import { decodePngFor8BitProcessing, flipPngHorizontally } from '../src/lib/image-flip';
 import { transformPoseUploadBuffer } from '../src/lib/pose-auto-flip';
 import {loadBundledBookConfig} from '../src/lib/books/load-book-config';
 import {buildW0RunManifestFromConfig} from '../src/lib/books/build-run-manifest';
@@ -26,6 +26,15 @@ function runtime(source:string,store:Map<string,Uint8Array>){
 function png(width:number,height:number,paint:(x:number,y:number)=>number[]|null){const data=new Uint8Array(width*height*4);for(let y=0;y<height;y++)for(let x=0;x<width;x++){const color=paint(x,y);if(color)data.set([...color,255],(y*width+x)*4)}return encode({width,height,data,channels:4});}
 function stats(bytes:Uint8Array){const p=decode(bytes);let count=0;const colors=new Set<string>();for(let i=0;i<p.data.length;i+=4)if(p.data[i+3]>128){count++;colors.add([p.data[i],p.data[i+1],p.data[i+2]].join(','))}return {count,colors};}
 async function run(sourceBytes:Uint8Array,refBytes:Uint8Array,source=fs.readFileSync(sourcePath,'utf8')){const store=new Map([[input.bgRemovedKey,sourceBytes],[pose.referenceKey,refBytes]]);const normalize=runtime(source,store);const result=await normalize({imageKey:input.bgRemovedKey,referenceKey:pose.referenceKey,poseNumber:11,bookId:config.bookId,mode:'strict'});return {result,bytes:store.get(input.bgRemovedKey)!,normalize,store};}
+function insertPngChunk(bytes: Uint8Array, type: string, data: Buffer): Buffer {
+  const chunk = Buffer.alloc(data.length + 12);
+  chunk.writeUInt32BE(data.length);
+  chunk.write(type, 4);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, 8 + data.length)), 8 + data.length);
+  return Buffer.concat([bytes.subarray(0, 33), chunk, bytes.subarray(33)]);
+}
+
 async function testHighBitDepthPoseUpload() {
   const first = [51401, 25900, 10203, 65535];
   const second = [7710, 20046, 53713, 32768];
@@ -35,9 +44,8 @@ async function testHighBitDepthPoseUpload() {
 
   const replacement = await transformPoseUploadBuffer({ stage: 'postBria', poseNumber: 12, buffer: source });
   assert.equal(replacement.flipped, false);
-  const decoded = decode(replacement.buffer);
-  assert.equal(decoded.depth, 8);
-  assert.deepEqual([...decoded.data], expected);
+  assert.deepEqual(replacement.buffer, source, 'Untouched replacement stays byte-identical');
+  assert.deepEqual([...decodePngFor8BitProcessing(replacement.buffer).data], expected);
 
   const manualFlip = decode(flipPngHorizontally(source));
   assert.equal(manualFlip.depth, 16);
@@ -45,21 +53,21 @@ async function testHighBitDepthPoseUpload() {
 
   const automaticFlip = await transformPoseUploadBuffer({ stage: 'preBria', poseNumber: 3, buffer: source });
   assert.equal(automaticFlip.flipped, true);
-  assert.deepEqual([...decode(automaticFlip.buffer).data], [...expected.slice(4), ...expected.slice(0, 4)]);
+  assert.deepEqual([...decode(automaticFlip.buffer).data], [...second, ...first]);
 
-  const rgb = Buffer.from(encode({ width: 3, height: 1, channels: 3, depth: 16,
-    data: Uint16Array.from([...first.slice(0, 3), ...second.slice(0, 3), ...second.slice(0, 3)]),
+  const almostSameColor = [first[0] + 1, first[1], first[2]];
+  const rgb = Buffer.from(encode({ width: 2, height: 1, channels: 3, depth: 16,
+    data: Uint16Array.from([...first.slice(0, 3), ...almostSameColor]),
   }));
-  // fast-png only writes tRNS for indexed colors. Insert a truecolor key after IHDR.
-  const chunk = Buffer.alloc(18);
-  chunk.writeUInt32BE(6);
-  chunk.write('tRNS', 4);
-  first.slice(0, 3).forEach((sample, index) => chunk.writeUInt16BE(sample, 8 + index * 2));
-  chunk.writeUInt32BE(crc32(chunk.subarray(4, 14)), 14);
-  const colorKey = Buffer.concat([rgb.subarray(0, 33), chunk, rgb.subarray(33)]);
-  const keyed = await transformPoseUploadBuffer({ stage: 'postBria', poseNumber: 12, buffer: colorKey });
-  assert.deepEqual([...decode(keyed.buffer).data], [
-    ...expected.slice(0, 3), 0, ...expected.slice(4, 7), 255, ...expected.slice(4, 7), 255,
+  const key = Buffer.alloc(6);
+  first.slice(0, 3).forEach((sample, index) => key.writeUInt16BE(sample, index * 2));
+  const keyed = insertPngChunk(rgb, 'tRNS', key);
+  const keyedPixels = [...expected.slice(0, 3)];
+  assert.deepEqual([...decodePngFor8BitProcessing(keyed).data], [
+    ...keyedPixels, 0, ...keyedPixels, 255,
+  ]);
+  assert.deepEqual([...decodePngFor8BitProcessing(flipPngHorizontally(keyed)).data], [
+    ...keyedPixels, 255, ...keyedPixels, 0,
   ]);
 }
 
@@ -81,6 +89,18 @@ async function main(){
  assert.equal(normalizedHighDepth.result.normalized,true);
  assert.equal(decode(normalizedHighDepth.bytes).depth,8);
  assert.deepEqual(normalizedHighDepth.bytes,ordinary.bytes,'Existing 16-bit assets must retain the intended colors and alpha during W3');
+ const gamma = Buffer.alloc(4);
+ gamma.writeUInt32BE(100000);
+ const linear = insertPngChunk(highDepth, 'gAMA', gamma);
+ const normalizedLinear = await run(linear, standingRef);
+ assert.deepEqual(Buffer.from(normalizedLinear.bytes), insertPngChunk(ordinary.bytes, 'gAMA', gamma), 'W3 retains gamma metadata on the derivative');
+ const grayscale = encode({width:200,height:200,channels:2,depth:16,data:Uint16Array.from(
+   Array.from({length:200*200*2},(_,i)=>i%2?highDepthPixels[(i >> 1)*4+3]:highDepthPixels[(i >> 1)*4]),
+ )});
+ const normalizedGray=await run(grayscale,standingRef);
+ assert.equal(normalizedGray.result.normalized,true);
+ assert.equal(decode(normalizedGray.bytes).channels,2,'W3 preserves grayscale color family when adding alpha');
+
 
  if(process.env.LHL_NORMALIZATION_BASE_SOURCE){const baseline=fs.readFileSync(process.env.LHL_NORMALIZATION_BASE_SOURCE,'utf8');const old=await run(source,ref,baseline);assert.ok(stats(old.bytes).count<stats(source).count*.8,'Old sampler must reproduce clipping');assert.deepEqual((await run(standing,standingRef,baseline)).bytes,ordinary.bytes,'Contained legacy output must remain byte-identical');}
  if(process.env.LHL_NORMALIZATION_PROOF_ROOT){const root=process.env.LHL_NORMALIZATION_PROOF_ROOT;const approved=fs.readFileSync(path.join(root,'hosted-generation/E/pose11-provider-original.png')),reference=fs.readFileSync(path.join(root,pose.referenceKey));const actual=await run(approved,reference);assert.equal(actual.result.containmentAdjusted,true);const before=Buffer.from(actual.bytes);await actual.normalize({imageKey:input.bgRemovedKey,referenceKey:pose.referenceKey,poseNumber:11,bookId:config.bookId,mode:'strict'});assert.deepEqual(Buffer.from(actual.store.get(input.bgRemovedKey)!),before,'Actual fly output must be idempotent');fs.writeFileSync(path.join(root,'hosted-generation/E/pose11-contained-local.png'),before);console.log('Actual provider fly PNG and canonical frozen reference persist complete, idempotent silhouette');}

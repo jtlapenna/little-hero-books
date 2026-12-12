@@ -1,6 +1,6 @@
 import { BookAssetKeySchema } from './books/book-render-contract';
 import { encode } from 'fast-png';
-import { decodePngFor8BitProcessing } from './image-flip';
+import { decodePngFor8BitProcessing, preservePngColorMetadata } from './image-flip';
 import { getObject, putObject } from '@/lib/r2-client';
 import { buildPoseReferenceAssetKey, extractBookIdFromPathLike } from '@/lib/order-paths';
 import { getBucketFromKey } from '@/lib/r2-utils';
@@ -509,7 +509,8 @@ function normalizeImage(
   const dstLeft = Math.max(0, Math.min(canvasW - scaledW, desiredLeft));
   const containmentAdjusted = scale !== requestedScale || dstTop !== requestedTop || dstLeft !== requestedLeft;
 
-  const outData = new Uint8Array(canvasW * canvasH * 4);
+  const channels = srcPng.channels <= 2 ? 2 : 4;
+  const outData = new Uint8Array(canvasW * canvasH * channels);
   for (let dy = 0; dy < scaledH; dy += 1) {
     const outY = dstTop + dy;
     if (outY < 0 || outY >= canvasH) continue;
@@ -521,12 +522,18 @@ function normalizeImage(
       const srcX = srcBox.left + Math.min(Math.floor(dx / scale), srcBox.width - 1);
       if (alphaAt(srcPng, srcX, srcY) <= ALPHA_THRESHOLD || srcIsBg(srcX, srcY)) continue;
       const [r, g, b, a] = readRgba(srcPng, srcX, srcY);
-      writeRgba(outData, canvasW, outX, outY, r, g, b, a);
+      if (channels === 2) {
+        const offset = (outY * canvasW + outX) * channels;
+        outData[offset] = r;
+        outData[offset + 1] = a;
+      } else {
+        writeRgba(outData, canvasW, outX, outY, r, g, b, a);
+      }
     }
   }
 
   return {
-    png: { width: canvasW, height: canvasH, data: outData, channels: 4, depth: 8 },
+    png: { width: canvasW, height: canvasH, data: outData, channels, depth: 8 },
     containmentAdjusted,
     appliedTransform: { scaleFactor: scale, left: dstLeft, top: dstTop, width: scaledW, height: scaledH },
   };
@@ -562,6 +569,7 @@ async function loadPoseScaleInspectionState(
   refKey: string;
   bookId: string;
   imageBucket: string;
+  sourceBytes: Uint8Array;
   imagePng: DecodedPng;
   refPng: DecodedPng;
   generatedSilhouette: ReturnType<typeof analyzeOpaqueSilhouette>;
@@ -599,7 +607,8 @@ async function loadPoseScaleInspectionState(
     refResp.arrayBuffer(),
   ]);
 
-  const imagePng = decodePngFor8BitProcessing(new Uint8Array(imageBuf));
+  const sourceBytes = new Uint8Array(imageBuf);
+  const imagePng = decodePngFor8BitProcessing(sourceBytes);
   const refPng = decodePngFor8BitProcessing(new Uint8Array(refBuf));
   const generatedSilhouette = analyzeOpaqueSilhouette(imagePng);
   const referenceSilhouette = analyzeOpaqueSilhouette(refPng);
@@ -628,6 +637,7 @@ async function loadPoseScaleInspectionState(
     refKey,
     bookId: resolvedBookId,
     imageBucket,
+    sourceBytes,
     imagePng,
     refPng,
     generatedSilhouette,
@@ -672,6 +682,7 @@ export async function normalizePoseScaleAsset(
     refKey,
     bookId: resolvedBookId,
     imageBucket,
+    sourceBytes,
     imagePng,
     refPng,
     generatedSilhouette,
@@ -740,13 +751,15 @@ export async function normalizePoseScaleAsset(
     refPng,
   );
   const normalizedPng = transformed.png;
-  const normalizedBytes = encode({
+  const encoded = encode({
     width: normalizedPng.width,
     height: normalizedPng.height,
     data: normalizedPng.data,
-    channels: 4,
+    channels: normalizedPng.channels,
     depth: 8,
   });
+  const indexedColor = sourceBytes[25] === 3;
+  const normalizedBytes = indexedColor ? encoded : preservePngColorMetadata(sourceBytes, encoded);
 
   await putObject(imageBucket, imageKey, normalizedBytes, 'image/png');
 
