@@ -1757,13 +1757,10 @@ export function PostPdfStage({
 
         .cover-image-container img {
           width: 200%;
+          max-width: none;
           height: 100%;
-          object-fit: cover;
-          object-position: center;
+          object-fit: fill;
           display: block;
-        }
-
-        .cover-image-container img {
           position: absolute;
           inset-block-start: 0;
         }
@@ -1967,8 +1964,26 @@ export function PostPdfStage({
                   {(['left', 'right'] as const).map(side => {
                     const cover = currentSpread.coverData;
                     if (cover && (side === 'left' ? cover.isBackCover : cover.isFrontCover)) {
-                      return <div key={side} className={`cover-image-container ${side === 'left' ? 'back-cover' : 'front-cover'}`}>
-                        <ReviewImage sources={cover.sources} alt={side === 'left' ? 'Back Cover' : 'Front Cover'} />
+                      const isBackCover = side === 'left';
+                      const geometry = order.bookContext?.coverGeometryMm;
+                      const panel = isBackCover ? geometry?.backPanel : geometry?.frontPanel;
+                      const crop = geometry && panel ? {
+                        width: `${100 * geometry.coverCanvas.w / panel.w}%`,
+                        height: `${100 * geometry.coverCanvas.h / panel.h}%`,
+                        left: `${-100 * panel.x / panel.w}%`,
+                        top: `${-100 * panel.y / panel.h}%`,
+                        right: 'auto',
+                      } : undefined;
+                      return <div
+                        key={side}
+                        className={`cover-image-container ${isBackCover ? 'back-cover' : 'front-cover'}`}
+                        style={panel ? { aspectRatio: panel.w / panel.h } : undefined}
+                      >
+                        <ReviewImage
+                          sources={cover.sources}
+                          alt={isBackCover ? 'Back Cover' : 'Front Cover'}
+                          style={crop}
+                        />
                       </div>;
                     }
                     const page = side === 'left' ? currentSpread.leftPage : currentSpread.rightPage;

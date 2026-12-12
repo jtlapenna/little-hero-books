@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "4dd84667615b31141352378ba8dd0bcfe1d5745855a294cf6b4dea47b68bd574",
+  "sourceSnapshotSha256": "22ad4639af90e5e08f814ebe569abdee8f0072a4061445637f90a2c68606cc01",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -1307,7 +1307,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/route.ts",
       "kind": "source",
-      "sha256": "031992bf649534bfb2999bc007ca0639fb44e6758db8fa26b95bf9c576c68487"
+      "sha256": "cf56b1b2fb7e9fde0dd876be165ad3892a55b720185fbf23e6c0a3b08d88fb77"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/trigger-book-assembly/route.ts",
@@ -1352,7 +1352,7 @@
     {
       "path": "back-end/src/components/stages/post-pdf-stage.tsx",
       "kind": "source",
-      "sha256": "5c59170ffdd13bef4679b8f49c0f3718a7f8f99aed41da1b483230b9d2a9a67f"
+      "sha256": "f9a3e375cb6e7ae6d5dd7f3304dc9ece59d76e3e9dea86360261bfaa7687a841"
     },
     {
       "path": "back-end/src/components/stages/workflow-test-print-review.tsx",
@@ -1437,7 +1437,7 @@
     {
       "path": "back-end/src/lib/approval-store.ts",
       "kind": "source",
-      "sha256": "935fea9a0f8939786bf668a2e38090a4cd1d8f01a81e04e0af24faab44f56873"
+      "sha256": "74d716ec3ec929018008c764391c7e93e1c1e5c3a70b3c57171c26386e419813"
     },
     {
       "path": "back-end/src/lib/book-assembly-queue.ts",
@@ -1952,7 +1952,7 @@
     {
       "path": "back-end/src/types/order.ts",
       "kind": "source",
-      "sha256": "4755247ab528c6eb6fb7bbd735a56f8d3cdf188bf13b64b7d2fc2eb3215f9bc1"
+      "sha256": "3f47932152555160623609abafd1f08a6d9dfcef7954a8661d2293741021f692"
     },
     {
       "path": "back-end/tsconfig.gelato-admission-settlement.json",
