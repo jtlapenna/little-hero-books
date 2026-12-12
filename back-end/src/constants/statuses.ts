@@ -128,6 +128,8 @@ export enum WorkflowStep {
   BRIA_PROCESSING_COMPLETE = 'bria_processing_complete',
   W2B_COMPLETE = '2B-complete',
   BOOK_ASSEMBLY_COMPLETED = 'book_assembly_completed',
+  CUSTOMER_APPROVAL = 'customer_approval',
+  CUSTOMER_REVISION = 'customer_revision',
   PRINT_FULFILLMENT = 'print_fulfillment'
 }
 
