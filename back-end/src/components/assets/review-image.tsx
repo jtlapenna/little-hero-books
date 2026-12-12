@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 interface ReviewImageProps {
   sources: readonly string[];
   alt: string;
   className?: string;
+  style?: CSSProperties;
   loading?: 'eager' | 'lazy';
 }
 
@@ -13,7 +14,7 @@ export function ReviewImage(props: ReviewImageProps) {
   return <ReviewImageAttempt key={JSON.stringify(props.sources)} {...props} />;
 }
 
-function ReviewImageAttempt({ sources, alt, className, loading }: ReviewImageProps) {
+function ReviewImageAttempt({ sources, alt, className, style, loading }: ReviewImageProps) {
   const [index, setIndex] = useState(0);
   const [retry, setRetry] = useState(false);
   const [restart, setRestart] = useState(0);
@@ -48,6 +49,7 @@ function ReviewImageAttempt({ sources, alt, className, loading }: ReviewImagePro
     src={requestUrl}
     alt={alt}
     className={className}
+    style={style}
     loading={loading}
     decoding="async"
     onError={() => {

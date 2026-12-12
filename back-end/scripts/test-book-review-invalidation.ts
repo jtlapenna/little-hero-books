@@ -66,6 +66,18 @@ async function main() {
       return Response.json(request.headers.get('accept')?.includes('object') ? current : [current]);
     };
     const { approveStage } = await import('../src/lib/approval-store');
+    for (const stage of ['preBria', 'postBria'] as const) {
+      current = {
+        ...structuredClone(row), status: 'pending_assembly_review', workflow_step: 'book_assembly_completed',
+        execution_status: 'done', next_workflow: null, customer_approval_status: 'not_requested',
+        manifest_3_url: 'book-placeholder/orders/PLACEHOLDER-BOOK/manifests/3-manifest.json',
+        review_stages: { ...structuredClone(row.review_stages), [stage]: { status: 'pending' } },
+      };
+      await approveStage(row.orderId, stage);
+      check(stage + ' late approval records signoff', (current.review_stages as typeof row.review_stages)[stage].status === 'approved');
+      check(stage + ' late approval keeps the assembled book out of the workflow queue',
+        current.execution_status === 'done' && current.next_workflow === null && current.workflow_step === 'book_assembly_completed');
+    }
     for (const [stage, show] of [['preBria', shouldShowInReviewPoses], ['postBria', shouldShowInReviewBackgrounds], ['postPdf', shouldShowInReviewPages]] as const) {
       current = { ...structuredClone(row), status: 'customer_approved', workflow_step: 'book_assembly_completed', execution_status: 'done', current_workflow: null, started_at: null };
       await approveStage(row.orderId, stage, 'pending');

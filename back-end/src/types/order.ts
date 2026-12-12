@@ -7,7 +7,7 @@ export interface Customer {
 
 import { DisplayStatus, ReviewStageStatus } from '@/constants/statuses';
 import { OrderPhase } from '@/constants/phases';
-import type { BookPageType } from '@/lib/books/types';
+import type { BookPageType, BookPrintConfig } from '@/lib/books/types';
 
 export interface OrderBookPagePlanEntry {
   index: number;
@@ -23,6 +23,7 @@ export interface OrderBookPagePlanEntry {
 
 export interface OrderBookContext {
   printTrimMm?: { w: number; h: number };
+  coverGeometryMm?: Pick<Extract<BookPrintConfig, { provider: 'gelato' }>['printGeometryMm'], 'coverCanvas' | 'frontPanel' | 'backPanel'>;
   poseReferenceKeys?: Record<string, string>;
   bookId?: string | null;
   formatId?: string | null;

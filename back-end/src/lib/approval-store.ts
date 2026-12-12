@@ -102,6 +102,11 @@ export async function approveStage(
   const queueUpdateOnApproval: Record<string, unknown> = (() => {
     // Only queue on approve.
     if (nextStatus !== 'approved') return {};
+    if (existingOrder.manifest_3_url &&
+        ['book_assembly_completed', 'customer_approval'].includes(String(existingOrder.workflow_step))) {
+      // A late review signs off existing artwork. Editing it earlier would have cleared the W3 manifest.
+      return {};
+    }
 
     // Clear any "currently processing" markers so cron/router can safely pick it up again.
     const base = {

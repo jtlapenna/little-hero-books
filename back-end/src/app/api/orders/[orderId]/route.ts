@@ -24,7 +24,11 @@ import {
   resolveOrderPathContext,
 } from '@/lib/order-paths';
 
-function printTrimMm(snapshot: NormalizedW0Manifest | null | undefined) { return snapshot?.print?.provider === 'gelato' ? snapshot.print.printGeometryMm.trim : undefined; }
+function reviewPrintGeometry(snapshot: NormalizedW0Manifest | null | undefined) {
+  if (snapshot?.print?.provider !== 'gelato') return {};
+  const { trim, coverCanvas, frontPanel, backPanel } = snapshot.print.printGeometryMm;
+  return { printTrimMm: trim, coverGeometryMm: { coverCanvas, frontPanel, backPanel } };
+}
 
 function isTableMissingError(error: any, tableName: string) {
   if (!error) return false;
@@ -240,7 +244,7 @@ async function getOrder(
 
   order.bookContext = {
     poseReferenceKeys: frozenPoseReferenceKeys(intakeSnapshot),
-    printTrimMm: printTrimMm(intakeSnapshot),
+    ...reviewPrintGeometry(intakeSnapshot),
     bookId: reviewPageContext.bookId,
     formatId: reviewPageContext.formatId,
     orderPrefix: resolveOrderPathContext(order.orderId, {
@@ -580,7 +584,7 @@ async function getOrder(
 
   order.bookContext = {
     poseReferenceKeys: frozenPoseReferenceKeys(postBriaManifestSnapshot?.oneManifestSnapshot ?? intakeSnapshot),
-    printTrimMm: printTrimMm(postBriaManifestSnapshot?.oneManifestSnapshot ?? intakeSnapshot),
+    ...reviewPrintGeometry(postBriaManifestSnapshot?.oneManifestSnapshot ?? intakeSnapshot),
     bookId: reviewPageContext.bookId,
     formatId: reviewPageContext.formatId,
     orderPrefix: resolveOrderPathContext(order.orderId, {
