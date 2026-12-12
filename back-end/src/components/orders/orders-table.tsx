@@ -1,25 +1,25 @@
 'use client';
 
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { OrderListItem } from '@/types/order';
-import { StatusBadge } from '@/components/ui/status-badge';
 import { DualStatusBadge } from '@/components/ui/dual-status-badge';
 import { FlaggedBadge } from '@/components/ui/flagged-badge';
 import { ReprintBadge } from '@/components/ui/reprint-badge';
 import { SiblingCountBadge } from '@/components/ui/sibling-count-badge';
 import { formatDate } from '@/lib/utils';
-import { getOrderFlagSummary, getActiveStageFlagCount } from '@/lib/review-state';
+import { getActiveStageFlagCount } from '@/lib/review-state';
 import { DisplayStatus } from '@/constants/statuses';
 import { Search, Trash2 } from 'lucide-react';
 
 interface OrdersTableProps {
   orders: OrderListItem[];
+  toolbarActions: ReactNode;
   onOrderClick: (orderId: string) => void;
   // Purpose: allow the parent page to archive from the table row.
   onArchiveOrder?: (orderId: string) => void;
 }
 
-export function OrdersTable({ orders, onOrderClick, onArchiveOrder }: OrdersTableProps) {
+export function OrdersTable({ orders, onOrderClick, onArchiveOrder, toolbarActions }: OrdersTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DisplayStatus>('all');
   const [platformFilter, setPlatformFilter] = useState('all');
@@ -56,155 +56,89 @@ export function OrdersTable({ orders, onOrderClick, onArchiveOrder }: OrdersTabl
   return (
     <div className="space-y-4">
       {/* Search and Filters */}
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="relative flex-1">
+      <div className="admin-order-toolbar">
+        <div className="relative min-w-0">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
           <input
-            type="text"
-            placeholder="Search by order ID, character hash, name, or platform..."
+            type="search"
+            aria-label="Search orders"
+            placeholder="Search"
+            title="Search by order ID, character hash, name, or platform"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent placeholder:text-gray-600 text-gray-900"
+            className="min-h-11 w-full bg-white pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent placeholder:text-gray-600 text-gray-900"
           />
         </div>
         
-        <div className="grid grid-cols-1 gap-2 sm:flex">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | DisplayStatus)}
-            className="w-full min-w-0 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-700 sm:w-auto"
-            aria-label="Filter by status"
-          >
-            <option value="all">All Status</option>
-            {statusOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          
-          <select
-            value={platformFilter}
-            onChange={(e) => setPlatformFilter(e.target.value)}
-            className="w-full min-w-0 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-700 sm:w-auto"
-            aria-label="Filter by platform"
-          >
-            <option value="all">All Platforms</option>
-            <option value="amazon">Amazon</option>
-            <option value="d2c">D2C (Website)</option>
-            <option value="etsy">Etsy</option>
-          </select>
-        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as 'all' | DisplayStatus)}
+          className="min-h-11 w-full min-w-0 bg-white px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-700"
+          aria-label="Filter by status"
+        >
+          <option value="all">Status</option>
+          {statusOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={platformFilter}
+          onChange={(e) => setPlatformFilter(e.target.value)}
+          className="min-h-11 w-full min-w-0 bg-white px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-700"
+          aria-label="Filter by platform"
+        >
+          <option value="all">Platform</option>
+          <option value="amazon">Amazon</option>
+          <option value="d2c">D2C (Website)</option>
+          <option value="etsy">Etsy</option>
+        </select>
+        {toolbarActions}
       </div>
+      <p className="text-sm text-gray-600" aria-live="polite">
+        {filteredOrders.length} {filteredOrders.length === 1 ? 'order' : 'orders'} in this view
+      </p>
 
-      {/* Table */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Order ID
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Customer
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Platform
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Status
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Order Date
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {filteredOrders.map((order) => {
-                // Get flag count for the active stage (the stage the order is currently in)
-                const activeStageFlagCount = getActiveStageFlagCount(order);
-                const needsAttention = activeStageFlagCount > 0;
-                return (
-                  <tr
-                    key={order.orderId}
-                    className="hover:bg-gray-50 cursor-pointer"
-                    onClick={() => onOrderClick(order.orderId)}
-                  >
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                      <div className="flex items-center space-x-2 min-w-0">
-                        <span className="truncate">{order.orderId}</span>
-                        <SiblingCountBadge
-                          isSibling={order.isSibling}
-                          totalSiblings={order.totalSiblings}
-                        />
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                      {order.firstName} {order.lastName}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 capitalize">
-                      {order.platform}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center space-x-2">
-                        <DualStatusBadge
-                          workflowStatus={order.workflowStatus}
-                          technicalStatus={order.technicalStatus}
-                          revisionCount={order.revisionCount}
-                          errors={order.errors}
-                        />
-                        <ReprintBadge
-                          count={order.reprintCount ?? 0}
-                          reason={order.reprintReason}
-                          note={order.reprintNote}
-                        />
-                        {needsAttention && (
-                          <FlaggedBadge count={activeStageFlagCount} />
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                      {formatDate(order.orderDate)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      <div className="flex items-center gap-3">
-                        {/* Purpose: open order details */}
-                        <button className="text-blue-600 hover:text-blue-900 font-medium">
-                          Open
-                        </button>
-
-                        {/* Purpose: archive order (trash icon) */}
-                        {onArchiveOrder && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onArchiveOrder(order.orderId);
-                            }}
-                            className="text-gray-500 hover:text-gray-800"
-                            title="Archive"
-                            aria-label={`Archive order ${order.orderId}`}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+        <div className="admin-order-row admin-order-labels" aria-hidden="true">
+          <span>Order</span><span>Status</span><span>Order date</span><span>Actions</span>
         </div>
-        
+        {filteredOrders.map((order) => {
+          const flagCount = getActiveStageFlagCount(order);
+          return (
+            <div key={order.orderId} className="admin-order-row">
+              <div className="min-w-0">
+                <button type="button" onClick={() => onOrderClick(order.orderId)}
+                  className="min-h-11 max-w-full text-left font-semibold text-[var(--admin-accent)] [overflow-wrap:anywhere] hover:underline"
+                  aria-label={'Open order ' + order.orderId}>
+                  {[order.firstName, order.lastName].filter(Boolean).join(' ') || order.orderId}
+                </button>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                  <span className="[overflow-wrap:anywhere]">{order.orderId}</span><span className="capitalize">{order.platform}</span>
+                  <SiblingCountBadge isSibling={order.isSibling} totalSiblings={order.totalSiblings} />
+                </div>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <DualStatusBadge className="max-w-full flex-wrap" workflowStatus={order.workflowStatus} technicalStatus={order.technicalStatus}
+                  revisionCount={order.revisionCount} errors={order.errors} />
+                <ReprintBadge count={order.reprintCount ?? 0} reason={order.reprintReason} note={order.reprintNote} />
+                {flagCount > 0 && <FlaggedBadge count={flagCount} />}
+              </div>
+              <div className="admin-order-date text-sm text-gray-600">{formatDate(order.orderDate)}</div>
+              {onArchiveOrder && (
+                <button type="button" onClick={() => onArchiveOrder(order.orderId)}
+                  className="admin-archive-button inline-flex h-11 w-11 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100"
+                  title="Archive" aria-label={'Archive order ' + order.orderId}>
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          );
+        })}
         {filteredOrders.length === 0 && (
-          <div className="text-center py-12">
-            <p className="text-gray-500">No orders found matching your criteria.</p>
-          </div>
+          <p className="px-4 py-10 text-center text-gray-600">No orders match this view.</p>
         )}
       </div>
     </div>

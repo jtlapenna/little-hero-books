@@ -236,7 +236,7 @@ export function LuluStage({
           {order.luluSubmittedAt && (
             <div>
               <dt className="text-sm font-medium text-gray-500">Submitted</dt>
-              <dd className="mt-1 text-sm text-gray-900">
+              <dd className="mt-1 whitespace-nowrap text-sm text-gray-900">
                 {formatDate(order.luluSubmittedAt)}
               </dd>
             </div>
@@ -260,7 +260,7 @@ export function LuluStage({
                 <Calendar className="h-4 w-4 mr-1" />
                 Estimated Ship Date
               </dt>
-              <dd className="mt-1 text-sm text-gray-900">
+              <dd className="mt-1 whitespace-nowrap text-sm text-gray-900">
                 {formatDate(order.luluEstimatedShipDate)}
               </dd>
             </div>

@@ -89,6 +89,7 @@ interface PostPdfStageProps {
   onRefresh?: () => void;
   finalApprovalResult?: FinalApprovalStateProps | null;
   finalApprovalError?: string | null;
+  approvalRefreshRequired?: boolean;
   finalApprovalLoading?: boolean;
   onSendToPrint?: () => Promise<{ message?: string } | void> | { message?: string } | void;
   printActionDisabled?: boolean;
@@ -225,6 +226,7 @@ export function PostPdfStage({
   onRefresh,
   finalApprovalResult,
   finalApprovalError,
+  approvalRefreshRequired,
   finalApprovalLoading,
   onSendToPrint,
   printActionDisabled = false,
@@ -308,7 +310,7 @@ export function PostPdfStage({
       ? 'bg-amber-100 text-amber-800'
       : 'bg-gray-100 text-gray-700';
   const approvalSendDisabled =
-    Boolean(bookReviewOwnershipIssue(order)) || finalApprovalIsLoading || ((previewJustSent || hasExistingPreview) && (notificationWasSent || notificationSuppressed));
+    Boolean(bookReviewOwnershipIssue(order)) || approvalRefreshRequired || finalApprovalIsLoading || ((previewJustSent || hasExistingPreview) && (notificationWasSent || notificationSuppressed));
   const approvalSendLabel = notificationSuppressed
     ? hasExistingPreview || previewJustSent ? 'Test Preview Ready' : 'Create Test Preview'
     : notificationFailed
@@ -402,11 +404,6 @@ export function PostPdfStage({
     setCopied(false);
   }, [previewUrl]);
 
-  useEffect(() => {
-    if (finalApprovalResult && typeof onRefresh === 'function') {
-      onRefresh();
-    }
-  }, [finalApprovalResult, onRefresh]);
 
   // Reset ref and spread index when orderId changes
   useEffect(() => {
@@ -1589,6 +1586,7 @@ export function PostPdfStage({
   // it means the order already passed through PreBria and PostBria stages
   // Use workflow3Completed as a fallback indicator that PDF exists (even if async check hasn't completed)
   const canApproveStage =
+    (!isGelatoBook || (workflow3Completed && !loadingPages && !pagesError && pageAssets.length > 0)) &&
     !pdfAsset.isFlagged &&
     flaggedPageCount === 0 && // Cannot approve if any pages are flagged
     isPostBriaApproved && // Only require PostBria approval (workflow 3 completion implies PreBria passed)
@@ -1618,7 +1616,7 @@ export function PostPdfStage({
     canApproveStage;
   
   const requiresPdfWarning =
-    !pdfAsset.exists && !allowApproveWithoutPdf && !pdfUnavailableForEnv;
+    !isGelatoBook && !pdfAsset.exists && !allowApproveWithoutPdf && !pdfUnavailableForEnv;
   const devPdfNotice =
     !pdfAsset.exists && (allowApproveWithoutPdf || pdfUnavailableForEnv);
   
@@ -1806,27 +1804,11 @@ export function PostPdfStage({
           </div>
         )}
 
-        {/* Page Preview Images Grid - Only show when workflow 3 has completed */}
-        {workflow3Completed && pageAssets.length > 0 && (
-          <AssetGrid
-            title="Page Preview Images"
-            description="Individual page previews - review, download, replace, or flag pages as needed"
-            assets={pageAssets}
-            onDownload={handlePageDownload}
-            onReplace={handlePageReplace}
-            onFlag={handlePageFlag}
-            onApprove={() => {}}
-            canApprove={false}
-            isApproved={false}
-            isReplacing={isReplacing}
-          />
-        )}
-
         {/* Final Compiled PDF Section - Only show when workflow 3 has completed */}
         {workflow3Completed && (
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-lg font-medium text-gray-900">{isGelatoBook ? 'Complete Book Preview' : 'Final Compiled PDF'}</h3>
+              <h3 className="text-lg font-semibold text-gray-900">{isGelatoBook ? 'Complete Book Preview' : 'Final Compiled PDF'}</h3>
               <p className="text-sm text-gray-600 mt-1">
                 Review the complete personalized book before sending for customer approval
               </p>
@@ -1907,11 +1889,13 @@ export function PostPdfStage({
           </div>
         )}
 
+        <div className={workflow3Completed && pageAssets.length > 0 && spreads.length > 0 && !pagesError ? 'admin-page-review-layout' : 'space-y-4'}>
+          <div className="min-w-0">
         {workflow3Completed && !pagesError && spreads.length > 0 && currentSpread && (
           <div className="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm">
             {/* Viewer Header */}
             <div className="bg-gray-50 px-6 py-3 border-b border-gray-200">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium text-gray-700">
                   Spread {currentSpreadNumber} of {totalSpreads}
                   {currentSpread.coverData && currentSpread.coverData.isFrontCover && (
@@ -1936,6 +1920,13 @@ export function PostPdfStage({
                     </span>
                   )}
                 </span>
+                <label className="sr-only" htmlFor="review-spread">Go to spread</label>
+                <select id="review-spread" className="min-h-11 max-w-full rounded-lg border border-gray-200 bg-white px-2 text-sm"
+                  value={currentSpreadIndex} onChange={(event) => setCurrentSpreadIndex(Number(event.target.value))}>
+                  {spreads.map((spread, index) => <option value={index} key={index}>
+                    {spread.coverData ? (spread.coverData.isBackCover ? 'Back cover' : 'Front cover') : 'Spread ' + (index + 1)}
+                  </option>)}
+                </select>
                 <div className="flex items-center gap-3">
                   <button
                     onClick={handlePreviousSpread}
@@ -1997,6 +1988,26 @@ export function PostPdfStage({
           </div>
         )}
 
+          </div>
+        {/* Page Preview Images Grid - Only show when workflow 3 has completed */}
+        {workflow3Completed && pageAssets.length > 0 && (
+          <AssetGrid
+            title="Page thumbnails"
+            compact
+            description="Open a page to review, download, replace, or flag it."
+            assets={pageAssets}
+            onDownload={handlePageDownload}
+            onReplace={handlePageReplace}
+            onFlag={handlePageFlag}
+            onApprove={() => {}}
+            canApprove={false}
+            isApproved={false}
+            isReplacing={isReplacing}
+          />
+        )}
+
+        </div>
+
         {/* PDF Info */}
         <div className="bg-gray-50 rounded-lg p-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
@@ -2022,30 +2033,6 @@ export function PostPdfStage({
         </div>
       </div>
 
-      <div className="bg-blue-50 rounded-lg p-6">
-        <h4 className="text-sm font-medium text-blue-900 mb-3">Final Review Checklist</h4>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-blue-700">
-          <div>
-            <h5 className="font-medium mb-2">Content Review</h5>
-            <ul className="space-y-1">
-              <li>• All pages are present and in correct order</li>
-              <li>• Character appears consistently across all pages</li>
-              <li>• Text is properly formatted and readable</li>
-              <li>• Child's name appears correctly throughout</li>
-            </ul>
-          </div>
-          <div>
-            <h5 className="font-medium mb-2">Technical Review</h5>
-            <ul className="space-y-1">
-              <li>• Images are high quality and properly positioned</li>
-              <li>• No layout issues or text overflow</li>
-              <li>• Print margins match the configured book format</li>
-              <li>{isGelatoBook ? '• Inspect the prepared print PDF before release' : '• PDF is optimized for print production'}</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-
       <div className="bg-gray-50 rounded-lg p-6">
         <div className="flex flex-col items-stretch gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
@@ -2060,7 +2047,7 @@ export function PostPdfStage({
                 : isApproved && hasExistingPreview
                 ? 'Preview link exists, but the customer notification has not been sent.'
                 : isApproved
-                ? notificationSuppressed ? 'Page review is approved. Create a test preview to review and approve it before printing; customer messages are suppressed.' : 'Internal PDF review is approved. Send the customer preview before printing.'
+                ? notificationSuppressed ? 'Page review is approved. Create a test preview to review and approve it before printing; customer messages are suppressed.' : 'Page review is approved. Send the customer preview before printing.'
                 : requiresPdfWarning
                 ? 'The compiled PDF must be generated before sending for customer approval.'
                 : !isPostBriaApproved
@@ -2167,6 +2154,10 @@ export function PostPdfStage({
         </div>
       </div>
 
+      {approvalRefreshRequired && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
+        <p>The preview request needs confirmation. Refresh the order to check its link and notification status.</p>
+        <button type="button" className="mt-1 min-h-11 font-semibold underline" onClick={() => void onRefresh?.()}>Refresh order status</button>
+      </div>}
       {(finalApprovalError || finalApprovalResult || order.customerApprovalStatus || hasExistingPreview) && (
         <div className="mt-4 space-y-4">
           {finalApprovalError && (
@@ -2177,6 +2168,7 @@ export function PostPdfStage({
                   {previewUrl ? 'Customer notification not sent' : 'Failed to send customer preview'}
                 </p>
                 <p>{finalApprovalError}</p>
+
               </div>
             </div>
           )}
@@ -2198,13 +2190,13 @@ export function PostPdfStage({
               {previewRequestedAt && (
                 <p>
                   <span className="font-medium">Requested:</span>{' '}
-                  {formatDate(previewRequestedAt)}
+                  <span className="whitespace-nowrap">{formatDate(previewRequestedAt)}</span>
                 </p>
               )}
               {order.customerApprovalApprovedAt && (
                 <p>
                   <span className="font-medium">Approved:</span>{' '}
-                  {formatDate(order.customerApprovalApprovedAt)}
+                  <span className="whitespace-nowrap">{formatDate(order.customerApprovalApprovedAt)}</span>
                 </p>
               )}
               {typeof order.revisionCount === 'number' && (
@@ -2273,7 +2265,7 @@ export function PostPdfStage({
                         }}
                         disabled={generatingPdf}
                         className="inline-flex items-center rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                        title="Generate PDF with approval link for manual Amazon messaging"
+                        title="Download the approval document for manual Amazon messaging"
                       >
                         {generatingPdf ? (
                           <>
@@ -2283,7 +2275,7 @@ export function PostPdfStage({
                         ) : (
                           <>
                             <Download className="h-3.5 w-3.5 mr-1" />
-                            Download PDF
+                            Download approval document
                           </>
                         )}
                       </button>
@@ -2302,7 +2294,7 @@ export function PostPdfStage({
 
                 {previewExpiresAt && (
                   <p className="text-xs text-gray-500">
-                    Expires {formatDate(previewExpiresAt)}
+                    Expires <span className="whitespace-nowrap">{formatDate(previewExpiresAt)}</span>
                   </p>
                 )}
 

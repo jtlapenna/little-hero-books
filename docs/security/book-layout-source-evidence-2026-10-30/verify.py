@@ -13,6 +13,13 @@ OWN = 'docs/security/book-layout-source-evidence-2026-10-30'
 PARENT = 'docs/security/lhl-cron-source-evidence-2026-10-23'
 EFFECTS = ['canInstall', 'canExecute', 'liveAcceptanceRenewed', 'suiteExecutionRenewed']
 ADDED = {
+    'back-end/src/components/assets/asset-grid.tsx',
+    'back-end/src/components/orders/attention-queue.tsx',
+    'back-end/src/components/orders/orders-queue.tsx',
+    'back-end/src/components/orders/orders-table.tsx',
+    'back-end/src/components/orders/review-queue.tsx',
+    'back-end/src/components/workflow/order-workflow-details.tsx',
+    'back-end/src/components/workflow/w2a-recovery.tsx',
     'back-end/src/app/api/orders/[orderId]/replace-image/route.ts',
     'back-end/src/lib/pose-auto-flip.ts',
     'docs/n8n-workflow-files/repo-centric/workflows/w2A-SW3-Upload.repo-centric.json',
@@ -368,7 +375,7 @@ def verify(root=ROOT, evidence=EVIDENCE, source=False):
     inherited = {item['path']: item for item in parent['files'] if item['kind'] == 'source'}
     sources = [item for item in rows if item['kind'] == 'source']
     current = {item['path']: item for item in sources}
-    assert len(inherited) == 147 and len(current) == 411, 'Unexpected source count'
+    assert len(inherited) == 147 and len(current) == 418, 'Unexpected source count'
     assert set(current) == set(inherited) | ADDED and not set(inherited) & ADDED, 'Lost or unexpected source coverage'
     assert manifest['addedSourcePaths'] == sorted(ADDED) and manifest['reboundSourcePaths'] == sorted(REBOUND), 'Source change ledger differs'
     for path, item in inherited.items():

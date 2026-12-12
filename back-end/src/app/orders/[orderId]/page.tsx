@@ -1,9 +1,11 @@
 'use client';
 
+import { OrderWorkflowDetails } from '@/components/workflow/order-workflow-details';
+import { OrderW2ARecovery } from '@/components/workflow/w2a-recovery';
 import { UpdatedTestBookCopy } from '@/components/orders/updated-test-book-copy';
 import { bookReviewOwnershipIssue } from '@/lib/book-review-ownership';
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Order, ReviewStage } from '@/types/order';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -17,7 +19,7 @@ import { PostPdfStage } from '@/components/stages/post-pdf-stage';
 import { GelatoStage } from '@/components/stages/gelato-stage';
 import { LuluStage } from '@/components/stages/lulu-stage';
 import { getStageFlaggedCount, getOrderFlagSummary } from '@/lib/review-state';
-import { ReviewStageStatus, OrderStatus } from '@/constants/statuses';
+import { DisplayStatus, ReviewStageStatus, OrderStatus } from '@/constants/statuses';
 import { useState as useStateReact, useEffect as useEffectReact } from 'react';
 import { AlertCircle, ArrowLeft, User, Calendar, Package, Flag, RotateCcw, Loader2, Printer, Workflow } from 'lucide-react';
 import { getDisplayStatusForOrder, getStageBadgeStatus } from '@/lib/status-display';
@@ -191,28 +193,67 @@ function isPrintWorkflowQueued(order: Order): boolean {
     ['ready_for_processing', 'processing'].includes(String(order.executionStatus || ''));
 }
 
+const stagesByQuery = new Map([
+  ['poses', 'preBria'], ['backgrounds', 'postBria'], ['pages', 'postPdf'], ['print-status', 'lulu'],
+]);
+
 export default function OrderDetailPage() {
+  return <Suspense fallback={<main className="admin-container" role="status">Loading order…</main>}>
+    <OrderDetail />
+  </Suspense>;
+}
+
+function OrderDetail() {
   const params = useParams();
   const router = useRouter();
+  const search = useSearchParams();
+  const requestedStage = search.get('stage');
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [workflowRefreshWarning, setWorkflowRefreshWarning] = useState<string | null>(null);
   const workflowPollInFlight = useRef<object | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeStage, setActiveStage] = useState<ReviewStage>('preBria' as unknown as ReviewStage);
+  const [activeStage, setActiveStage] = useState<ReviewStage>((stagesByQuery.get(requestedStage ?? '') || 'preBria') as unknown as ReviewStage);
+  const [showCharacterRecovery, setShowCharacterRecovery] = useState(false);
+  const stageInitialized = useRef(false);
+  const lastRequestedStage = useRef<string | null>(null);
+  const stageOrderId = useRef<string | null>(null);
   const activeStageTab = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (activeStage === ('lulu' as unknown as ReviewStage)) activeStageTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [activeStage, order?.orderId]);
-  useEffect(() => {
-    if (order?.printProvider === 'gelato' && new URLSearchParams(window.location.search).get('stage') === 'print-status') {
-      setActiveStage('lulu' as unknown as ReviewStage);
+    if (!order || (stageInitialized.current && stageOrderId.current === order.orderId && lastRequestedStage.current === requestedStage)) return;
+    const stage = stagesByQuery.get(requestedStage ?? '');
+    lastRequestedStage.current = requestedStage;
+    stageOrderId.current = order.orderId;
+    if (stage) {
+      setActiveStage(stage as unknown as ReviewStage);
+    } else {
+      const { workflowStatus } = getDisplayStatusForOrder(order);
+      const nextStage = [DisplayStatus.REVIEW_PAGES, DisplayStatus.PROOF_READY, DisplayStatus.AWAITING_CUSTOMER, DisplayStatus.NEEDS_REVISION, DisplayStatus.READY_TO_PRINT].includes(workflowStatus)
+        ? 'postPdf'
+        : workflowStatus === DisplayStatus.REVIEW_BACKGROUNDS ? 'postBria'
+          : order.printSubmissionId || order.gelatoOrderId || order.luluJobId ? 'lulu' : 'preBria';
+      setActiveStage(nextStage as unknown as ReviewStage);
     }
-  }, [order?.orderId, order?.printProvider]);
+    stageInitialized.current = true;
+  }, [order, requestedStage]);
+  function chooseStage(stage: ReviewStage) {
+    setActiveStage(stage);
+    const queryStage = [...stagesByQuery].find(([, value]) => value === String(stage))?.[0];
+    if (queryStage) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('stage', queryStage);
+      window.history.replaceState(null, '', url);
+    }
+    requestAnimationFrame(() => activeStageTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  }
   const [flagCounts, setFlagCounts] = useStateReact({ preBria: 0, postBria: 0, postPdf: 0 });
-  const [finalApprovalResult, setFinalApprovalResult] = useState<FinalApprovalResult | null>(null);
   const [finalApprovalError, setFinalApprovalError] = useState<string | null>(null);
   const [finalApprovalLoading, setFinalApprovalLoading] = useState(false);
+  const finalApprovalRequest = useRef(false);
+  type Delivery = { orderId: string; token: string; notification: FinalApprovalResult['notification'] };
+  const acceptedDeliveries = useRef(new Map<string, Delivery>());
+  const [previewDelivery, setPreviewDelivery] = useState<Delivery | null>(null);
+  const [approvalRefreshRequired, setApprovalRefreshRequired] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
   const [manualPrintLoading, setManualPrintLoading] = useState(false);
   const [printActionPending, setPrintActionPending] = useState(false);
@@ -230,6 +271,7 @@ export default function OrderDetailPage() {
   const [resettingOrder, setResettingOrder] = useState(false);
   const [retryingAssembly, setRetryingAssembly] = useState(false);
   const [assemblyRetryError, setAssemblyRetryError] = useState<string | null>(null);
+  const [assemblyRetryNotice, setAssemblyRetryNotice] = useState<string | null>(null);
   const [normalizingShipping, setNormalizingShipping] = useState(false);
   const [editingSpecs, setEditingSpecs] = useState(false);
   const [specsForm, setSpecsForm] = useState<Record<string, string>>({});
@@ -298,9 +340,16 @@ export default function OrderDetailPage() {
       }
       setWorkflowRefreshWarning(null);
       setOrder(data);
+      const accepted = acceptedDeliveries.current.get(data.orderId);
+      const token = data.customerPreview?.token;
+      const deliveryUnverified = Boolean(accepted && !token && (!data.customerApprovalStatus || data.customerApprovalStatus === 'pending'));
+      const samePreview = accepted && accepted.token === token ? accepted : null;
+      if (accepted && !deliveryUnverified && !samePreview) acceptedDeliveries.current.delete(data.orderId);
+      setPreviewDelivery(samePreview);
+      setApprovalRefreshRequired((target) => deliveryUnverified ? orderId : target === orderId ? null : target);
       setLoadError(null);
       setPrintRefreshWarning(null);
-      
+
       // Initialize flagCounts from order.flags if available (for immediate UI update)
       if (data.flags) {
         setFlagCounts({
@@ -309,7 +358,7 @@ export default function OrderDetailPage() {
           postPdf: data.flags.postPdf || 0,
         });
       }
-      
+
       setLoading(false);
       return data;
     } catch (error) {
@@ -344,22 +393,22 @@ export default function OrderDetailPage() {
   const handleOrderUpdate = useCallback((updates: Partial<Order>) => {
     setOrder(prev => {
       if (!prev) return prev;
-      
+
       // Merge updates properly, especially for reviewStages
       // Create new object references to ensure React detects changes
-      const updatedReviewStages = updates.reviewStages 
+      const updatedReviewStages = updates.reviewStages
         ? {
             ...prev.reviewStages,
             ...updates.reviewStages,
           }
         : prev.reviewStages;
-      
+
       const updatedOrder: Order = {
         ...prev,
         ...(updates.flags && { flags: updates.flags }),
         reviewStages: updatedReviewStages,
       };
-      
+
       // Sync flagCounts state with order.flags for immediate UI update
       if (updates.flags) {
         const newFlagCounts = {
@@ -369,7 +418,7 @@ export default function OrderDetailPage() {
         };
         setFlagCounts(newFlagCounts);
       }
-      
+
       return updatedOrder;
     });
   }, []);
@@ -379,13 +428,16 @@ export default function OrderDetailPage() {
     detailActiveRef.current = true;
     if (orderId) {
       setLoading(true);
+      setShowCharacterRecovery(false);
+      setAssemblyRetryError(null);
+      setAssemblyRetryNotice(null);
+      setRetryingAssembly(false);
       setOrder(null);
       setWorkflowRefreshWarning(null);
       setPrintFeedback(null);
       setPrintRefreshWarning(null);
       setPrintOutcomeOrderId(null);
       printOutcomeOrderRef.current = null;
-      setFinalApprovalResult(null);
       setFinalApprovalError(null);
       setFinalApprovalLoading(false);
       setLoadError(null);
@@ -572,13 +624,13 @@ export default function OrderDetailPage() {
   useEffectReact(() => {
     const orderId = params.orderId as string;
     if (!orderId || !manifestOrderPrefix) return;
-    
+
       const updateFlagCounts = async () => {
         try {
           let preBria = 0;
           let postBria = 0;
           let postPdf = 0;
-          
+
           // Load 2a manifest for preBria flags
           try {
             const manifest2aUrl = buildManifestApiUrl(manifestOrderPrefix, '2a', Date.now());
@@ -591,7 +643,7 @@ export default function OrderDetailPage() {
           } catch (err) {
           // Silently handle - 404 is expected
           }
-          
+
           // Load 2b manifest for postBria flags (fallback to 2a if 2b doesn't exist)
           try {
             let manifest2bUrl = buildManifestApiUrl(manifestOrderPrefix, '2b', Date.now());
@@ -608,7 +660,7 @@ export default function OrderDetailPage() {
           } catch (err) {
           // Silently handle - 404 is expected
           }
-          
+
           // Load 3 manifest for postPdf flags
           try {
             const manifest3Url = buildManifestApiUrl(manifestOrderPrefix, '3', Date.now());
@@ -621,16 +673,16 @@ export default function OrderDetailPage() {
           } catch (err) {
           // Silently handle - 404 is expected
           }
-          
+
           setFlagCounts({ preBria, postBria, postPdf });
         } catch (error) {
         // Silently handle errors
         }
       };
-      
+
     // Initial update
       updateFlagCounts();
-      
+
       // Set up interval to check for flag count changes (polling for updates)
     // Only poll every 10 seconds to reduce load
     const interval = setInterval(updateFlagCounts, 10000);
@@ -643,7 +695,7 @@ export default function OrderDetailPage() {
       <p>{printFeedback.message}</p>
       {printRefreshWarning && <p>{printRefreshWarning}</p>}
       {order && printOutcomeOrderId === order.orderId && (
-        <button type="button" onClick={() => setActiveStage('lulu' as unknown as ReviewStage)} className="mt-2 rounded border border-blue-300 bg-white px-3 py-2 text-blue-700">
+        <button type="button" onClick={() => chooseStage('lulu' as unknown as ReviewStage)} className="mt-2 rounded border border-blue-300 bg-white px-3 py-2 text-blue-700">
           View Print Status
         </button>
       )}
@@ -766,33 +818,103 @@ export default function OrderDetailPage() {
     latestCorrection?.submittedAt && latestCorrection.submittedAt.length > 0
       ? formatDate(latestCorrection.submittedAt)
       : null;
+  const correctionPanel = latestCorrection && (
+    <div className="mb-6 rounded-lg [overflow-wrap:anywhere] border border-orange-200 bg-orange-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-orange-900">
+            Correction Requested: {formatReasonLabel(latestCorrection.reason)}
+          </p>
+          <p className="mt-1 whitespace-nowrap text-xs text-orange-800">
+            {correctionSubmittedAt ? correctionSubmittedAt : 'Awaiting admin review'}
+          </p>
+          {(latestCorrection.name || latestCorrection.email) && (
+            <p className="text-xs text-orange-700 mt-1">
+              {latestCorrection.name && <span>{latestCorrection.name}</span>}
+              {latestCorrection.name && latestCorrection.email && (
+                <span className="mx-1">•</span>
+              )}
+              {latestCorrection.email && <span>{latestCorrection.email}</span>}
+            </p>
+          )}
+        </div>
+        {(latestCorrection.revisionCount ?? null) !== null &&
+          (latestCorrection.revisionCount ?? 0) > 1 && (
+          <span className="inline-flex items-center rounded-full border border-orange-200 bg-white px-2 py-0.5 text-xs font-semibold text-orange-700">
+            Revision {latestCorrection.revisionCount}
+          </span>
+        )}
+      </div>
+      {latestCorrection.message && (
+        <p className="mt-3 text-sm text-orange-900 whitespace-pre-wrap">
+          {latestCorrection.message}
+        </p>
+      )}
+      {latestCorrection.payload &&
+        Object.keys(latestCorrection.payload).length > 0 && (
+          <div className="mt-3 text-xs text-orange-900">
+            {!latestCorrection.message && (
+              <p className="text-sm text-orange-900 font-semibold mb-2">
+                Requested Updates
+              </p>
+            )}
+            <dl className="space-y-1">
+              {Object.entries(latestCorrection.payload).map(([key, value]) => (
+                <div key={key} className="flex flex-wrap gap-1">
+                  <dt className="font-semibold">{formatFieldLabel(key)}:</dt>
+                  <dd>{formatCorrectionValue(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+    </div>
+  );
   const isWorkflowProcessing =
     order.executionStatus === 'processing' || Boolean(order.currentWorkflow && order.startedAt);
   const isWorkflowQueued =
     !isWorkflowProcessing &&
     !(order.isWorkflowTest && !order.printPreparationRequested && order.nextWorkflow === '4') &&
     (order.executionStatus === 'ready_for_processing' || order.status === 'queued_for_processing');
-  const workflowPanelTone = isWorkflowProcessing ? 'blue' : 'amber';
-  const workflowPanelClasses =
-    workflowPanelTone === 'blue'
-      ? 'border-blue-200 bg-blue-50 text-blue-900'
-      : 'border-amber-200 bg-amber-50 text-amber-900';
-  const retryAssembly = async () => {
-    if (retryingAssembly || !confirm('Retry book assembly using the existing poses and backgrounds?')) return;
+  const assemblyActive = order.currentWorkflow === '3' && order.executionStatus === 'processing';
+  const assemblyFailed = order.errorType === 'w3_assembly_failed' && order.executionStatus === 'error_requires_manual_review';
+  const canShowRecoveryReset = enableResetButton && !assemblyFailed && !assemblyActive && !order.errorType?.startsWith('w2a_') && (
+    order.executionStatus === 'error' ||
+    order.executionStatus === 'error_requires_manual_review' ||
+    (order.executionStatus === 'processing' && order.currentWorkflow)
+  );
+  // Unmount during a rebuild even if W3 will publish to the same manifest URL.
+  const waitingForAssembly = retryingAssembly || (order.nextWorkflow === '3' && isWorkflowQueued) || assemblyActive;
+  const canCheckAssembly = assemblyActive && Boolean(order.updatedAt && order.startedAt) && !bookReviewOwnershipIssue(order, true);
+  const retryAssembly = async (recoverOnly: boolean) => {
+    const confirmation = recoverOnly ? 'Check this run and retry book assembly with the existing poses and backgrounds if it has stopped?' :
+      'Rebuild book assembly using the existing poses and backgrounds? This returns the assembled book to review.';
+    if (retryingAssembly || (recoverOnly && !order.updatedAt) || !confirm(confirmation)) return;
+    const routeId = String(params.orderId);
+    const isCurrent = () => detailActiveRef.current && currentRouteOrderRef.current === routeId;
     setRetryingAssembly(true);
     setAssemblyRetryError(null);
+    setAssemblyRetryNotice(null);
     try {
-      const response = await fetch(`/api/admin/orders/${encodeURIComponent(order.orderId)}/regenerate-3`, { method: 'POST' });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not queue book assembly');
-      window.location.reload();
+      const response = await fetch('/api/admin/orders/' + encodeURIComponent(order.orderId) + '/regenerate-3', { method: recoverOnly ? 'PATCH' : 'POST', ...(recoverOnly ? {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recovery: { updatedAt: order.updatedAt, startedAt: order.startedAt } }),
+      } : {}) });
+      const result = await readJsonResponse(response);
+      if (!response.ok || result.success !== true) {
+        const message = extractApiErrorMessage(result, 'Could not confirm that assembly was queued.');
+        throw new Error(message.replace(/Inspect Workflow before retrying\.?/g, 'Check Workflow details before retrying.'));
+      }
+      if (isCurrent()) setAssemblyRetryNotice('Assembly retry queued with the existing images.');
     } catch (error) {
-      setAssemblyRetryError(error instanceof Error ? error.message : 'Could not queue book assembly');
-      setRetryingAssembly(false);
+      if (isCurrent()) setAssemblyRetryError(error instanceof Error ? error.message : 'Could not confirm that assembly was queued.');
+    } finally {
+      if (isCurrent()) {
+        await fetchOrder(routeId);
+        if (isCurrent()) setRetryingAssembly(false);
+      }
     }
   };
-
-  const workflowInspectHref = `/admin/workflow-jobs?orderId=${encodeURIComponent(order.orderId)}`;
 
   const handleStageApprove = async (stage: ReviewStage, explicitStatus?: 'approved' | 'pending') => {
     if (!order) return;
@@ -837,7 +959,7 @@ export default function OrderDetailPage() {
           statusText: response.statusText,
           error: errorData
         });
-        
+
         // Handle both error formats: { error: string } or { error: { type, message } }
         let errorMessage = 'Failed to update stage';
         if (typeof errorData?.error === 'string') {
@@ -847,7 +969,7 @@ export default function OrderDetailPage() {
         } else if (errorData?.message) {
           errorMessage = errorData.message;
         }
-        
+
         throw new Error(errorMessage || `Failed to update stage (${response.status})`);
       }
 
@@ -856,7 +978,7 @@ export default function OrderDetailPage() {
       if (result?.reviewStages || result?.flags) {
       setOrder(prev => {
         if (!prev) return prev;
-          
+
           // Create new object references to ensure React detects changes
           const updatedReviewStages = result.reviewStages
             ? {
@@ -864,13 +986,13 @@ export default function OrderDetailPage() {
                 ...result.reviewStages,
               }
             : prev.reviewStages;
-          
+
           const updatedOrder: Order = {
           ...prev,
             reviewStages: updatedReviewStages,
             ...(result.flags && { flags: result.flags }),
           };
-          
+
           // Sync flagCounts state with order.flags for immediate UI update
           if (result.flags) {
             const newFlagCounts = {
@@ -880,7 +1002,7 @@ export default function OrderDetailPage() {
             };
             setFlagCounts(newFlagCounts);
           }
-          
+
           return updatedOrder;
       });
       }
@@ -894,7 +1016,7 @@ export default function OrderDetailPage() {
 
   const handleManualSendToPrint = async () => {
     if (!order) return;
-    
+
     // Prevent duplicate requests
     if (printRequestInProgressRef.current) {
       console.warn('[SendToPrint] Request already in progress, ignoring duplicate call');
@@ -930,8 +1052,8 @@ export default function OrderDetailPage() {
 
   const handleInitiateWorkflow = async (stage: ReviewStage) => {
     if (!order) return;
-    
-    
+
+
     // Only trigger background removal for preBria stage
     if (stage === ('preBria' as unknown as ReviewStage)) {
       try {
@@ -948,10 +1070,10 @@ export default function OrderDetailPage() {
         }
 
         await response.json();
-        
+
         // Refresh order data to update status (workflow step will change)
         await handleRefreshOrder();
-        
+
         // Show success message (you could add a toast notification here)
         alert('Background removal workflow triggered successfully!');
       } catch (error: any) {
@@ -978,10 +1100,10 @@ export default function OrderDetailPage() {
         }
 
         await response.json();
-        
+
         // Refresh order data to update status (workflow step will change)
         await handleRefreshOrder();
-        
+
         // Show success message (you could add a toast notification here)
         alert('Book assembly workflow triggered successfully!');
       } catch (error: any) {
@@ -993,6 +1115,10 @@ export default function OrderDetailPage() {
     }
 
     if (stage === ('postPdf' as unknown as ReviewStage)) {
+      const routeId = String(params.orderId);
+      if (finalApprovalRequest.current || approvalRefreshRequired === routeId) return;
+      finalApprovalRequest.current = true;
+      const isCurrent = () => detailActiveRef.current && currentRouteOrderRef.current === routeId;
       try {
         setFinalApprovalError(null);
         setFinalApprovalLoading(true);
@@ -1008,23 +1134,16 @@ export default function OrderDetailPage() {
         });
 
         const result = await readJsonResponse<FinalApprovalApiResponse>(response);
-
-        if (!response.ok) {
+        if (response.ok && result.success === true && result.orderId === order.orderId && result.token &&
+            (result.notification?.sent || result.notification?.skipped)) {
+          acceptedDeliveries.current.set(order.orderId, { orderId: order.orderId, token: result.token, notification: result.notification });
+        }
+        if (!isCurrent()) return;
+        if (!response.ok || result.success !== true) {
           throw new Error(
             extractApiErrorMessage(result, 'Failed to initiate customer preview.'),
           );
         }
-
-        setFinalApprovalResult({
-          previewUrl: result.previewUrl,
-          token: result.token,
-          requestedAt:
-            result.requestedAt ||
-            result.order?.customerApprovalRequestedAt ||
-            new Date().toISOString(),
-          tokenCreated: result.tokenCreated,
-          notification: result.notification
-        });
 
         if (result.notification && !result.notification.sent && !result.notification.skipped) {
           setFinalApprovalError(
@@ -1033,15 +1152,16 @@ export default function OrderDetailPage() {
           );
         }
 
-        if (result.order) {
-          setOrder(result.order);
-        } else {
-          await fetchOrder(order.orderId);
-        }
+        if (!await fetchOrder(routeId, true) && isCurrent()) setApprovalRefreshRequired(routeId);
       } catch (error: any) {
+        if (!isCurrent()) return;
+        const refreshed = await fetchOrder(routeId, true);
+        if (!isCurrent()) return;
+        if (!refreshed) setApprovalRefreshRequired(routeId);
         console.error('Error sending preview to customer:', error);
         setFinalApprovalError(error?.message || 'Failed to create customer preview.');
       } finally {
+        finalApprovalRequest.current = false;
         setFinalApprovalLoading(false);
       }
 
@@ -1051,7 +1171,7 @@ export default function OrderDetailPage() {
 
   const handleCreateManifest = async () => {
     if (!order) return;
-    
+
     if (!confirm('Create 1-manifest.json from order data? This will upload the manifest to R2 and reset the order to ready_for_processing.')) {
       return;
     }
@@ -1063,7 +1183,7 @@ export default function OrderDetailPage() {
       });
 
       const data = await response.json();
-      
+
       if (!response.ok) {
         throw new Error(data.error || 'Failed to create manifest');
       }
@@ -1080,7 +1200,7 @@ export default function OrderDetailPage() {
 
   const handleCreate2aManifest = async () => {
     if (!order) return;
-    
+
     if (!confirm('Create 2A-manifest.json by reusing images from another order with the same character? This will use the generated poses from the source order but keep this order\'s customer information and dedication from the 1-manifest.')) {
       return;
     }
@@ -1092,7 +1212,7 @@ export default function OrderDetailPage() {
       });
 
       const data = await response.json();
-      
+
       if (!response.ok) {
         throw new Error(data.error || data.details || 'Failed to create 2A manifest');
       }
@@ -1109,7 +1229,7 @@ export default function OrderDetailPage() {
 
   const handleCreate2bManifest = async () => {
     if (!order) return;
-    
+
     if (!confirm('Create 2B-manifest.json by reusing images from another order with the same character? This will allow the order to proceed to workflow 3 without regenerating background-removed images.')) {
       return;
     }
@@ -1121,7 +1241,7 @@ export default function OrderDetailPage() {
       });
 
       const data = await response.json();
-      
+
       if (!response.ok) {
         throw new Error(data.error || data.details || 'Failed to create 2B manifest');
       }
@@ -1138,23 +1258,23 @@ export default function OrderDetailPage() {
 
   const handleNormalizeShipping = async () => {
     if (!order) return;
-    
+
     if (!confirm('Normalize shipping address field names? This will add the expected field names (address_line_1, postal_code, state_code) and clear the missing_shipping error.')) {
       return;
     }
-    
+
     setNormalizingShipping(true);
     try {
       const response = await fetch(`/api/admin/orders/${order.orderId}/normalize-shipping`, {
         method: 'POST',
       });
-      
+
       const data = await response.json();
-      
+
       if (!response.ok) {
         throw new Error(data.error || 'Failed to normalize shipping address');
       }
-      
+
       alert('Shipping address normalized successfully! Refreshing order data...');
       await fetchOrder(order.orderId);
     } catch (error: any) {
@@ -1169,7 +1289,7 @@ export default function OrderDetailPage() {
     if (!order) {
       return;
     }
-    
+
     const nextWorkflow = order.nextWorkflow || '2A';
     if (!confirm(`Reset order to ready for processing?\n\nThis will:\n- Set execution_status to 'ready_for_processing'\n- Set next_workflow to '${nextWorkflow}'\n- Clear error fields and processing state\n- Queue order for router cron\n\nOrder will be picked up by the router cron and sent to workflow ${nextWorkflow}.`)) {
       return;
@@ -1191,13 +1311,13 @@ export default function OrderDetailPage() {
       } catch (parseError) {
         throw new Error('Invalid response from server');
       }
-      
+
       if (!response.ok) {
         throw new Error(data.error || data.details || `Server returned ${response.status}: ${response.statusText}`);
       }
 
       alert(`Order reset successfully!\n\nExecution Status: ${data.execution_status}\nNext Workflow: ${data.nextWorkflow}\n\nThe order is now ready for the router cron to pick up.`);
-      
+
       // Refresh the order data
       await fetchOrder(order.orderId);
     } catch (error: any) {
@@ -1230,11 +1350,17 @@ export default function OrderDetailPage() {
         throw new Error(errorBody?.error || 'Failed to reset order');
       }
 
+      const result = await response.json();
+      if (result?.success !== true || result.order?.orderId !== order.orderId) throw new Error('Could not verify the reset for this order.');
+      acceptedDeliveries.current.delete(order.orderId);
+      if (!detailActiveRef.current || currentRouteOrderRef.current !== order.orderId) return;
+      setPreviewDelivery(null);
+      setApprovalRefreshRequired(null);
       await fetchOrder(order.orderId);
-      setFinalApprovalResult(null);
+      if (!detailActiveRef.current || currentRouteOrderRef.current !== order.orderId) return;
       setFinalApprovalError(null);
       setFinalApprovalLoading(false);
-      setActiveStage('preBria' as unknown as ReviewStage);
+      chooseStage('preBria' as unknown as ReviewStage);
       setFlagCounts({ preBria: 0, postBria: 0, postPdf: 0 });
 
       alert('Order reset successfully. You can now re-run the review workflow.');
@@ -1256,7 +1382,7 @@ export default function OrderDetailPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="admin-container">
         {/* Header */}
         <div className="mb-8">
           <button
@@ -1280,20 +1406,16 @@ export default function OrderDetailPage() {
               onSelectSibling={(siblingOrderId) => router.push(`/orders/${siblingOrderId}`)}
             />
           )}
-          
+
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div className="min-w-0 flex-1">
-              <h1 className="text-3xl font-bold text-gray-900 truncate">
-                {/* Show display_order_id for D2C, amazon_order_id for Amazon, fallback to orderId */}
-                {order.platform === 'd2c' 
-                  ? (order.displayOrderId || `LH-${order.orderId.substring(0, 5).toUpperCase()}`)
-                  : (order.amazonOrderId || order.orderId)}
-              </h1>
+              <h1 className="admin-title">{order.characterSpecs?.childName ? order.characterSpecs.childName + '’s book' : (order.displayOrderId || order.orderId)}</h1>
+              <p className="mt-2 text-sm [overflow-wrap:anywhere]">{order.displayOrderId || order.orderId}</p>
               <p className="text-gray-600 mt-1">
                 {order.customer.firstName} {order.customer.lastName} •{' '}
                 <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
-                  order.platform === 'd2c' 
-                    ? 'bg-purple-100 text-purple-800' 
+                  order.platform === 'd2c'
+                    ? 'bg-purple-100 text-purple-800'
                     : 'bg-orange-100 text-orange-800'
                 }`}>
                   {order.platform === 'd2c' ? 'D2C (Website)' : order.platform ? order.platform.charAt(0).toUpperCase() + order.platform.slice(1) : 'Amazon'}
@@ -1302,7 +1424,7 @@ export default function OrderDetailPage() {
             </div>
             <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
               {/* Show total flagged count across all stages */}
-              {order.reviewStages && (
+              {(flagCounts.preBria + flagCounts.postBria + flagCounts.postPdf) > 0 && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border border-gray-200 bg-white text-gray-700">
                   <span className="mr-1 text-[10px] uppercase tracking-wide text-gray-500">
                     Total Flags
@@ -1326,32 +1448,221 @@ export default function OrderDetailPage() {
                   errors={lifecycleStatus.errors}
                 />
               </span>
-              {enableResetButton && (
-                <button
-                  type="button"
-                  onClick={handleResetOrder}
-                  disabled={resetting || order.errorType?.startsWith('w2a_')}
-                  className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
-                  title="Reset order to initial state (development only)"
-                >
-                  {resetting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Resetting...
-                    </>
-                  ) : (
-                    <>
-                      <RotateCcw className="h-4 w-4 mr-2" />
-                      Reset Order (Dev)
-                    </>
-                  )}
+
+            </div>
+          </div>
+        </div>
+
+        {workflowRefreshWarning && <p role="status" className="mb-4 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{workflowRefreshWarning}</p>}
+        {assemblyRetryError && <p role="alert" className="mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-900">{assemblyRetryError}</p>}
+        {assemblyRetryNotice && <p role="status" className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{assemblyRetryNotice}</p>}
+        {order.executionStatus === 'error_requires_manual_review' && !assemblyFailed && !order.errorType?.startsWith('w2a_') && (
+          <ManualReviewAlert executionStatus={order.executionStatus} errorMessage={order.errorMessage}
+            errorType={order.errorType} retryCount={order.retryCount} workflowStep={order.workflowStep}
+            currentWorkflow={order.currentWorkflow} />
+        )}
+        {(assemblyFailed || order.errorType?.startsWith('w2a_') || isWorkflowProcessing || isWorkflowQueued) && (
+          <section className="admin-status-card mb-4 rounded-xl border p-4 sm:p-5"
+            aria-label="Workflow status" data-attention={assemblyFailed || order.errorType?.startsWith('w2a_') || false}>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <h2 className="text-xl font-semibold">{assemblyFailed ? 'Book assembly stopped' :
+                  order.errorType?.startsWith('w2a_') ? 'Character generation needs attention' :
+                  isWorkflowProcessing ? humanizeWorkflowStage(order.currentWorkflow || order.nextWorkflow) + ' in progress' : 'Waiting for workflow router'}</h2>
+                <p className="mt-1 text-sm text-gray-700 [overflow-wrap:anywhere]">{assemblyFailed || order.errorType?.startsWith('w2a_')
+                  ? order.errorMessage || (assemblyFailed ? 'The last run stopped before finishing the book.' : 'Check the saved run before resuming.')
+                  : isWorkflowProcessing ? 'Elapsed time ' + formatElapsedSince(order.startedAt) : 'Next step is ' + humanizeWorkflowStage(order.nextWorkflow) + '.'}</p>
+                {(assemblyFailed || canCheckAssembly) && <p className="mt-1 text-sm font-semibold">Assembly retry reuses the completed images.</p>}
+              </div>
+              {(canCheckAssembly || (assemblyFailed && order.updatedAt && !bookReviewOwnershipIssue(order))) && (
+                <button type="button" className="admin-button-primary sm:shrink-0" disabled={retryingAssembly} onClick={() => void retryAssembly(true)}>
+                  {retryingAssembly ? 'Checking assembly…' : canCheckAssembly ? 'Check and retry assembly' : 'Retry assembly'}
                 </button>
               )}
+              {(order.errorType?.startsWith('w2a_') || (isWorkflowProcessing && String(order.currentWorkflow).toLowerCase() === '2a')) && (
+                <button type="button" className="admin-button-primary sm:shrink-0" aria-expanded={showCharacterRecovery}
+                  onClick={() => setShowCharacterRecovery(!showCharacterRecovery)}>Character generation recovery</button>
+              )}
+            </div>
+          </section>
+        )}
+        {showCharacterRecovery && <div className="mb-4 rounded-xl border border-gray-200 bg-white p-3">
+          <button type="button" onClick={() => setShowCharacterRecovery(false)} className="mb-2 min-h-11 text-sm font-semibold underline">Close recovery</button>
+          <OrderW2ARecovery orderId={order.orderId} onRefresh={async () => { await fetchOrder(String(params.orderId), true); }} />
+        </div>}
+        {order.customerApprovalStatus === 'revision_requested' && correctionPanel}
+        <OrderWorkflowDetails key={order.orderId + ':' + (search.get('panel') ?? '')} orderId={order.orderId} initiallyOpen={search.get('panel') === 'workflow'} />
+
+        {/* Review stages */}
+        <div className="mb-4 w-full">
+          <div className="rounded-xl border border-gray-200 bg-white">
+
+            {/* Stage Tabs */}
+            <div className="border-b border-gray-200">
+              <nav aria-label="Order stages" className="grid grid-cols-2 gap-1 p-2 sm:grid-cols-4 lg:flex lg:gap-2">
+                {stages.map((stage) => {
+
+                  return (
+                    <button
+                      key={stage.key as unknown as string}
+                      ref={activeStage === stage.key ? activeStageTab : undefined}
+                      onClick={() => chooseStage(stage.key)}
+                      aria-pressed={activeStage === stage.key}
+                      className={`min-h-11 min-w-0 rounded-lg px-1 py-2 text-sm font-semibold lg:px-3 ${
+                        activeStage === stage.key
+                          ? 'bg-[var(--admin-selected)] text-[var(--admin-accent)]'
+                          : 'text-gray-600 hover:bg-gray-50'
+                      }`}
+                    >
+                      <div className="flex flex-col items-center justify-center gap-1 lg:flex-row lg:gap-2">
+                        <span>{stage.label}</span>
+                        {(() => {
+                          // Lulu stage shows status badge instead of approval badge
+                          if (stage.stageKey === 'lulu') {
+                            if (order.luluStatus) {
+                              const statusColors: Record<string, string> = {
+                                CREATED: 'bg-blue-100 text-blue-800 border-blue-200',
+                                UNPAID: 'bg-blue-100 text-blue-800 border-blue-200',
+                                PAYMENT_IN_PROGRESS: 'bg-blue-100 text-blue-800 border-blue-200',
+                                PRODUCTION_DELAYED: 'bg-blue-100 text-blue-800 border-blue-200',
+                                PRODUCTION_READY: 'bg-blue-100 text-blue-800 border-blue-200',
+                                IN_PRODUCTION: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+                                SHIPPED: 'bg-green-100 text-green-800 border-green-200',
+                                DELIVERED: 'bg-green-100 text-green-800 border-green-200',
+                                REJECTED: 'bg-red-100 text-red-800 border-red-200',
+                                CANCELED: 'bg-gray-100 text-gray-800 border-gray-200',
+                              };
+                              const colors = statusColors[order.luluStatus] || 'bg-gray-100 text-gray-800 border-gray-200';
+                              return (
+                                <span className={`inline-flex max-w-full items-center [overflow-wrap:anywhere] px-2.5 py-0.5 rounded-full text-xs font-medium border ${colors}`}>
+                                  {order.luluStatus}
+                                </span>
+                              );
+                            }
+                            return null;
+                          }
+
+                          // Use stageKey to access reviewStages (more reliable than stage.key)
+                          const stageStatus = order.reviewStages[stage.stageKey]?.status;
+                        // Use stageKey (preBria/postBria/postPdf) to look up flag count, not stage.key
+                        const stageFlagCount = flagCounts[stage.stageKey] || 0;
+                        // Compare with string 'approved' to handle both enum and string values
+                        const isApproved = stageStatus === ReviewStageStatus.APPROVED || stageStatus === 'approved';
+                        const revisionCount = typeof order.revisionCount === 'number' ? order.revisionCount : 0;
+                        const isSecondReview = revisionCount >= 1;
+
+                        // Debug logging for badge state
+                        if (stage.stageKey === 'preBria' || stage.stageKey === 'postBria' || stage.stageKey === 'postPdf') {
+                        }
+
+                        // Check if stage has been reached
+                        // Pre-Bria: always reached if order exists
+                        // Post-Bria: reached if preBria is approved
+                        // Post-PDF: reached if postBria is approved
+                        let hasBeenReached = false;
+                        if (stage.stageKey === 'preBria') {
+                          hasBeenReached = true; // First stage is always reachable
+                        } else if (stage.stageKey === 'postBria') {
+                          hasBeenReached = order.reviewStages.preBria?.status === ReviewStageStatus.APPROVED || order.reviewStages.preBria?.status === 'approved';
+                        } else if (stage.stageKey === 'postPdf') {
+                          hasBeenReached = order.reviewStages.postBria?.status === ReviewStageStatus.APPROVED || order.reviewStages.postBria?.status === 'approved';
+                        }
+
+                        // Priority: Approved > Flags > Pending
+                        if (isApproved) {
+                          return (
+                            <span className="inline-flex max-w-full items-center [overflow-wrap:anywhere] px-2.5 py-0.5 rounded-full text-xs font-medium border bg-green-100 text-green-800 border-green-200">
+                              Approved
+                            </span>
+                          );
+                        } else if (stageFlagCount > 0) {
+                          // Show flags if they exist, regardless of whether stage has been "reached"
+                          // Flags indicate work that needs attention, so always show them
+                          return <FlaggedBadge count={stageFlagCount} />;
+                        } else if (hasBeenReached) {
+                          // Stage reached but no flags - show Pending with appropriate color
+                          // Use yellow colors if in second review, otherwise gray
+                          const pendingColors = isSecondReview
+                            ? 'bg-yellow-50 text-yellow-700 border-yellow-200'
+                            : 'bg-gray-100 text-gray-600 border-gray-200';
+                          return (
+                            <span className={`inline-flex max-w-full items-center [overflow-wrap:anywhere] px-2.5 py-0.5 rounded-full text-xs font-medium border ${pendingColors}`}>
+                              Pending
+                            </span>
+                          );
+                        } else {
+                          // Stage not reached yet - show Pending
+                          return (
+                            <span className="inline-flex max-w-full items-center [overflow-wrap:anywhere] px-2.5 py-0.5 rounded-full text-xs font-medium border bg-gray-100 text-gray-600 border-gray-200">
+                              Pending
+                        </span>
+                          );
+                        }
+                      })()}
+                    </div>
+                  </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            {/* Stage Content */}
+            <div className="border-t border-gray-200 p-3 sm:p-5">
+              {activeStage === ('preBria' as unknown as ReviewStage) && (
+                <PreBriaStage
+                  orderId={order.orderId}
+                  order={order}
+                  isApproved={order.reviewStages.preBria?.status === ReviewStageStatus.APPROVED || order.reviewStages.preBria?.status === 'approved'}
+                  onApprove={async (status) => await handleStageApprove('preBria' as unknown as ReviewStage, status)}
+                  onInitiateWorkflow={() => handleInitiateWorkflow('preBria' as unknown as ReviewStage)}
+                  onRefresh={handleRefreshOrder}
+                  onOrderUpdate={handleOrderUpdate}
+                />
+              )}
+
+              {activeStage === ('postBria' as unknown as ReviewStage) && (
+                <PostBriaStage
+                  orderId={order.orderId}
+                  order={order}
+                  isApproved={order.reviewStages.postBria?.status === ReviewStageStatus.APPROVED || order.reviewStages.postBria?.status === 'approved'}
+                  onApprove={async (status) => await handleStageApprove('postBria' as unknown as ReviewStage, status)}
+                  onInitiateWorkflow={() => handleInitiateWorkflow('postBria' as unknown as ReviewStage)}
+                  onRefresh={handleRefreshOrder}
+                  onOrderUpdate={handleOrderUpdate}
+                />
+              )}
+
+              {activeStage === ('postPdf' as unknown as ReviewStage) && (
+                waitingForAssembly
+                  ? <p role="status" className="p-4 text-gray-700">Waiting for the new book assembly before showing pages.</p>
+                  : <PostPdfStage
+                      key={order.orderId + ':' + (order.manifest3Url || order.workflowStep)}
+                      orderId={order.orderId}
+                      order={order}
+                      isApproved={order.reviewStages.postPdf?.status === ReviewStageStatus.APPROVED || order.reviewStages.postPdf?.status === 'approved'}
+                      onApprove={async (status) => await handleStageApprove('postPdf' as unknown as ReviewStage, status)}
+                      onInitiateWorkflow={() => handleInitiateWorkflow('postPdf' as unknown as ReviewStage)}
+                      onRefresh={handleRefreshOrder}
+                      finalApprovalResult={previewDelivery?.orderId === order.orderId && previewDelivery.token === order.customerPreview?.token && order.customerPreview?.url
+                        ? { previewUrl: order.customerPreview.url, token: previewDelivery.token, notification: previewDelivery.notification } : null}
+                      finalApprovalError={finalApprovalError}
+                      finalApprovalLoading={finalApprovalLoading || finalApprovalRequest.current}
+                      approvalRefreshRequired={approvalRefreshRequired === params.orderId}
+                      onSendToPrint={() => handleSendToPrint('post-pdf-stage')}
+                      printActionDisabled={printActionDisabled}
+                      printActionPending={printActionPending}
+                      onViewPrintStatus={() => chooseStage('lulu' as unknown as ReviewStage)}
+                    />
+              )}
+
+              {activeStage === ('lulu' as unknown as ReviewStage) && !(order.printProvider === 'gelato' && (order.printSubmissionId || order.gelatoOrderId)) && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-50 p-4">
+                  <div><h2 className="font-semibold">Print actions</h2><p className="text-sm text-gray-600">Review eligibility and confirm any submission before sending.</p></div>
               <button
                 type="button"
-                onClick={() => order.printProvider === 'gelato' && (order.printSubmissionId || order.gelatoOrderId) ? (() => { setActiveStage('lulu' as unknown as ReviewStage); requestAnimationFrame(() => activeStageTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); })() : handleManualSendToPrint()}
+                onClick={handleManualSendToPrint}
                 disabled={manualPrintLoading || printActionPending || (!(order.printProvider === 'gelato' && (order.printSubmissionId || order.gelatoOrderId)) && printActionDisabled)}
-                className="inline-flex items-center px-3 py-1.5 rounded-md text-sm font-medium text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-green-500 disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
+                className="admin-button-primary"
               >
                 {manualPrintLoading || printActionPending ? (
                   <>
@@ -1365,63 +1676,20 @@ export default function OrderDetailPage() {
                   </>
                 )}
               </button>
+                </div>
+              )}
+              {activeStage === ('lulu' as unknown as ReviewStage) && (order.printProvider === 'gelato' ? <GelatoStage order={order} onRefresh={handleRefreshOrder} /> :
+                <LuluStage
+                  orderId={order.orderId}
+                  order={order}
+                  onRefresh={handleRefreshOrder}
+                  onRefreshStatus={handleRefreshLuluStatus}
+                  onCancelOrder={handleCancelLuluOrder}
+                />
+              )}
             </div>
           </div>
         </div>
-
-        {workflowRefreshWarning && <p role="status" className="mb-4 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{workflowRefreshWarning}</p>}
-        {assemblyRetryError && <p role="alert" className="mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-900">{assemblyRetryError}</p>}
-        {/* Manual Review Alert */}
-        {order && (
-          <ManualReviewAlert
-            executionStatus={order.executionStatus || ''}
-            errorMessage={order.errorMessage}
-            errorType={order.errorType}
-            retryCount={order.retryCount}
-            workflowStep={order.workflowStep}
-            currentWorkflow={order.currentWorkflow}
-            recoveryHref={`/admin/w2a-recovery?orderId=${encodeURIComponent(order.orderId)}`}
-            onRetryAssembly={bookReviewOwnershipIssue(order) ? undefined : retryAssembly}
-            retryingAssembly={retryingAssembly}
-          />
-        )}
-
-        {(isWorkflowProcessing || isWorkflowQueued) && (
-          <div className={`mb-6 rounded-lg border p-4 ${workflowPanelClasses}`}>
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-              <div className="flex gap-3">
-                {isWorkflowProcessing ? (
-                  <Loader2 className="mt-0.5 h-5 w-5 animate-spin text-blue-600" />
-                ) : (
-                  <Workflow className="mt-0.5 h-5 w-5 text-amber-600" />
-                )}
-                <div>
-                  <p className="text-sm font-semibold">
-                    {isWorkflowProcessing ? 'Workflow in progress' : 'Waiting for workflow router'}
-                  </p>
-                  <p className="mt-1 text-sm">
-                    {isWorkflowProcessing
-                      ? `${humanizeWorkflowStage(order.currentWorkflow || order.nextWorkflow)} is currently processing this order.`
-                      : `${humanizeWorkflowStage(order.nextWorkflow)} is queued and waiting for the cron router to claim it.`}
-                  </p>
-                  <div className="mt-3 grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
-                    <div>Execution: {humanizeMachineValue(order.executionStatus)}</div>
-                    <div>Current: {humanizeWorkflowStage(order.currentWorkflow)}</div>
-                    <div>Next: {humanizeWorkflowStage(order.nextWorkflow)}</div>
-                    <div>Elapsed: {formatElapsedSince(order.startedAt || order.queuedAt)}</div>
-                  </div>
-                </div>
-              </div>
-              <a
-                href={workflowInspectHref}
-                className="inline-flex items-center justify-center rounded-md border border-current bg-white/70 px-3 py-2 text-sm font-medium hover:bg-white"
-              >
-                Inspect Workflow
-              </a>
-            </div>
-          </div>
-        )}
-
         {/* Recovery Actions Section - Only show if there are actual recovery actions available */}
         {hasSiblingManifestMismatch && (
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-8">
@@ -1437,39 +1705,33 @@ export default function OrderDetailPage() {
         {order && (() => {
           // Check which buttons would actually be visible
           const canShowCreate1Manifest = !order.oneManifestUrl;
-          
-          const canShowCreate2aManifest = order.oneManifestUrl && 
-                                          !order.manifest2aUrl && 
-                                          order.characterHash && 
+
+          const canShowCreate2aManifest = order.oneManifestUrl &&
+                                          !order.manifest2aUrl &&
+                                          order.characterHash &&
                                           order.r2Assets?.sharedImageInfo?.hasSource2aManifest;
-          
-          const canShowCreate2bManifest = (order.manifest2aUrl || (order.oneManifestUrl && order.r2Assets?.sharedImageInfo?.hasSource2aManifest)) && 
-                                          !order.manifest2bUrl && 
-                                          order.characterHash && 
+
+          const canShowCreate2bManifest = (order.manifest2aUrl || (order.oneManifestUrl && order.r2Assets?.sharedImageInfo?.hasSource2aManifest)) &&
+                                          !order.manifest2bUrl &&
+                                          order.characterHash &&
                                           order.r2Assets?.sharedImageInfo?.hasSource2bManifest;
-          
-          const canShowResetButton = enableResetButton && (
-            order.executionStatus === 'error' || 
-            order.executionStatus === 'error_requires_manual_review' ||
-            (order.executionStatus === 'processing' && order.currentWorkflow)
-          );
-          
-          const canShowNormalizeShipping = order.error_type === 'missing_shipping' && 
-                                          order.shipping_address && 
+
+          const canShowNormalizeShipping = order.error_type === 'missing_shipping' &&
+                                          order.shipping_address &&
                                           typeof order.shipping_address === 'object';
-          
+
           // Only show section if at least one button would be visible
-          const hasAnyRecoveryAction = canShowCreate1Manifest || 
-                                      canShowCreate2aManifest || 
-                                      canShowCreate2bManifest || 
-                                      canShowResetButton ||
+          const hasAnyRecoveryAction = canShowCreate1Manifest ||
+                                      canShowCreate2aManifest ||
+                                      canShowCreate2bManifest ||
+                                      canShowRecoveryReset ||
                                       canShowNormalizeShipping;
-          
+
           return hasAnyRecoveryAction;
         })() && (
-          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-8">
-            <h3 className="text-sm font-semibold text-yellow-900 mb-3">Recovery Actions</h3>
-            <div className="flex flex-wrap gap-2">
+          <details className="admin-order-details">
+            <summary>Other recovery actions</summary>
+            <div className="mt-3 flex flex-wrap gap-2">
               {!order.oneManifestUrl && (
                 <button
                   type="button"
@@ -1490,9 +1752,9 @@ export default function OrderDetailPage() {
                 </button>
               )}
               {/* Show 2A button if: has 1-manifest, has characterHash, no 2A manifest, and source order with 2A manifest exists */}
-              {order.oneManifestUrl && 
-                               !order.manifest2aUrl && 
-                               order.characterHash && 
+              {order.oneManifestUrl &&
+                               !order.manifest2aUrl &&
+                               order.characterHash &&
                                order.r2Assets?.sharedImageInfo?.hasSource2aManifest && (
                 <button
                   type="button"
@@ -1516,9 +1778,9 @@ export default function OrderDetailPage() {
               {/* Show 2B button if: has 2A manifest (or 1-manifest if source 2A exists), has characterHash, no 2B manifest, and source order with 2B manifest exists */}
               {(() => {
                 const has2aOrCanCreate2a = order.manifest2aUrl || (order.oneManifestUrl && order.r2Assets?.sharedImageInfo?.hasSource2aManifest);
-                return has2aOrCanCreate2a && 
-                               !order.manifest2bUrl && 
-                               order.characterHash && 
+                return has2aOrCanCreate2a &&
+                               !order.manifest2bUrl &&
+                               order.characterHash &&
                                order.r2Assets?.sharedImageInfo?.hasSource2bManifest;
               })() && (
                 <button
@@ -1540,14 +1802,7 @@ export default function OrderDetailPage() {
                   )}
                 </button>
               )}
-              {(() => {
-                const shouldShow = enableResetButton && (
-                  order.executionStatus === 'error' || 
-                  order.executionStatus === 'error_requires_manual_review' ||
-                  (order.executionStatus === 'processing' && order.currentWorkflow)
-                );
-                return shouldShow;
-              })() && (
+              {canShowRecoveryReset && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1557,8 +1812,8 @@ export default function OrderDetailPage() {
                   }}
                   disabled={resettingOrder || order.errorType?.startsWith('w2a_')}
                   className="inline-flex items-center px-3 py-1.5 border border-yellow-300 rounded-md text-sm font-medium text-yellow-800 bg-white hover:bg-yellow-100 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-yellow-500 disabled:opacity-60 disabled:cursor-not-allowed"
-                  title={order.executionStatus === 'processing' 
-                    ? 'Reset order stuck in processing state' 
+                  title={order.executionStatus === 'processing'
+                    ? 'Reset order stuck in processing state'
                     : 'Reset order to ready for processing'}
                 >
                   {resettingOrder ? (
@@ -1573,8 +1828,8 @@ export default function OrderDetailPage() {
                   )}
                 </button>
               )}
-              {order.error_type === 'missing_shipping' && 
-               order.shipping_address && 
+              {order.error_type === 'missing_shipping' &&
+               order.shipping_address &&
                typeof order.shipping_address === 'object' && (
                 <button
                   type="button"
@@ -1596,69 +1851,19 @@ export default function OrderDetailPage() {
                 </button>
               )}
             </div>
-          </div>
+          </details>
         )}
 
         {/* Order Information Banner */}
-        <div className="bg-white rounded-lg shadow p-6 mb-8">
+        <details className="admin-order-details mb-4">
+          <summary>Order details and advanced actions</summary>
+          <div className="mt-4">
           {/* Status & Progress Section */}
           <div className="mb-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900">Order Status</h2>
+              <h2 className="text-lg font-semibold text-gray-900">Order information</h2>
             </div>
-            {latestCorrection && (
-              <div className="mb-6 rounded-lg border border-orange-200 bg-orange-50 p-4">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-sm font-semibold text-orange-900">
-                      Correction Requested: {formatReasonLabel(latestCorrection.reason)}
-                    </p>
-                    <p className="text-xs text-orange-800 mt-1">
-                      {correctionSubmittedAt ? correctionSubmittedAt : 'Awaiting admin review'}
-                    </p>
-                    {(latestCorrection.name || latestCorrection.email) && (
-                      <p className="text-xs text-orange-700 mt-1">
-                        {latestCorrection.name && <span>{latestCorrection.name}</span>}
-                        {latestCorrection.name && latestCorrection.email && (
-                          <span className="mx-1">•</span>
-                        )}
-                        {latestCorrection.email && <span>{latestCorrection.email}</span>}
-                      </p>
-                    )}
-                  </div>
-                  {(latestCorrection.revisionCount ?? null) !== null &&
-                    (latestCorrection.revisionCount ?? 0) > 1 && (
-                    <span className="inline-flex items-center rounded-full border border-orange-200 bg-white px-2 py-0.5 text-xs font-semibold text-orange-700">
-                      Revision {latestCorrection.revisionCount}
-                    </span>
-                  )}
-                </div>
-                {latestCorrection.message && (
-                  <p className="mt-3 text-sm text-orange-900 whitespace-pre-wrap">
-                    {latestCorrection.message}
-                  </p>
-                )}
-                {latestCorrection.payload &&
-                  Object.keys(latestCorrection.payload).length > 0 && (
-                    <div className="mt-3 text-xs text-orange-900">
-                      {!latestCorrection.message && (
-                        <p className="text-sm text-orange-900 font-semibold mb-2">
-                          Requested Updates
-                        </p>
-                      )}
-                      <dl className="space-y-1">
-                        {Object.entries(latestCorrection.payload).map(([key, value]) => (
-                          <div key={key} className="flex flex-wrap gap-1">
-                            <dt className="font-semibold">{formatFieldLabel(key)}:</dt>
-                            <dd>{formatCorrectionValue(value)}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </div>
-                  )}
-              </div>
-            )}
-            
+            {order.customerApprovalStatus !== 'revision_requested' && correctionPanel}
             {order.status === OrderStatus.AI_GENERATION_IN_PROGRESS && (
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
                 <div className="flex items-center justify-between">
@@ -1669,10 +1874,10 @@ export default function OrderDetailPage() {
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm text-blue-700">Started: {order.aiGenerationStartedAt ? formatDate(order.aiGenerationStartedAt) : 'N/A'}</p>
+                    <p className="text-sm text-blue-700">Started: <span className="whitespace-nowrap">{order.aiGenerationStartedAt ? formatDate(order.aiGenerationStartedAt) : 'N/A'}</span></p>
                     <p className="text-xs text-blue-600">
-                      Elapsed: {order.aiGenerationStartedAt ? 
-                        Math.floor((new Date().getTime() - new Date(order.aiGenerationStartedAt).getTime()) / (1000 * 60)) + ' minutes' : 
+                      Elapsed: {order.aiGenerationStartedAt ?
+                        Math.floor((new Date().getTime() - new Date(order.aiGenerationStartedAt).getTime()) / (1000 * 60)) + ' minutes' :
                         'Unknown'
                       }
                     </p>
@@ -1681,6 +1886,27 @@ export default function OrderDetailPage() {
               </div>
             )}
 
+              {enableResetButton && (
+                <button
+                  type="button"
+                  onClick={handleResetOrder}
+                  disabled={resetting || order.errorType?.startsWith('w2a_')}
+                  className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
+                  title="Reset order to initial state (development only)"
+                >
+                  {resetting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Resetting...
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="h-4 w-4 mr-2" />
+                      Reset Order (Dev)
+                    </>
+                  )}
+                </button>
+              )}
             {/* Force Regeneration Section */}
             <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
               <h3 className="text-sm font-semibold text-yellow-900 mb-3">Force Regeneration</h3>
@@ -1737,9 +1963,9 @@ export default function OrderDetailPage() {
                   Regenerate 2B
                 </button>
                 <button
-                  disabled={retryingAssembly || (Boolean(bookReviewOwnershipIssue(order)) && !(order.currentWorkflow === '3' && order.executionStatus === 'processing'))}
+                  disabled={retryingAssembly || (Boolean(bookReviewOwnershipIssue(order)) && !canCheckAssembly)}
                   title={order.currentWorkflow === '3' ? 'Verify W3 stopped before retrying' : bookReviewOwnershipIssue(order) ?? undefined}
-                  onClick={retryAssembly}
+                  onClick={() => void retryAssembly(false)}
                   className="px-3 py-1.5 text-xs font-medium bg-yellow-600 text-white rounded hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500"
                 >
                   Regenerate 3
@@ -1946,7 +2172,7 @@ export default function OrderDetailPage() {
                 </div>
                 <div>
                   <p className="text-sm font-medium text-gray-900">Order Date</p>
-                  <p className="text-sm text-gray-600">{formatDate(order.orderDate)}</p>
+                  <p className="whitespace-nowrap text-sm text-gray-600">{formatDate(order.orderDate)}</p>
                 </div>
               </div>
             </div>
@@ -2002,184 +2228,9 @@ export default function OrderDetailPage() {
               </details>
             </div>
           )}
-        </div>
-
-        {/* Review Stages - Full Width */}
-        <div className="w-full">
-          <div className="bg-white rounded-lg shadow">
-            <div className="p-6 border-b border-gray-200">
-              <h2 className="text-lg font-semibold text-gray-900">Review Stages</h2>
-              <p className="text-gray-600 mt-1">Review assets at each stage of the production process</p>
-            </div>
-
-            {/* Stage Tabs */}
-            <div className="border-b border-gray-200">
-              <nav className="flex space-x-8 overflow-x-auto whitespace-nowrap px-6">
-                {stages.map((stage) => {
-                  // Only show Lulu tab if order has been submitted to Lulu
-                  if (stage.stageKey === 'lulu' && order.printProvider !== 'gelato' && !order.luluJobId) {
-                    return null;
-                  }
-                  
-                  return (
-                    <button
-                      key={stage.key as unknown as string}
-                      ref={activeStage === stage.key ? activeStageTab : undefined}
-                      onClick={() => setActiveStage(stage.key)}
-                      className={`py-4 px-1 border-b-2 font-medium text-sm ${
-                        activeStage === stage.key
-                          ? 'border-blue-500 text-blue-600'
-                          : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                      }`}
-                    >
-                      <div className="flex items-center space-x-2">
-                        <span>{stage.label}</span>
-                        {(() => {
-                          // Lulu stage shows status badge instead of approval badge
-                          if (stage.stageKey === 'lulu') {
-                            if (order.luluStatus) {
-                              const statusColors: Record<string, string> = {
-                                CREATED: 'bg-blue-100 text-blue-800 border-blue-200',
-                                UNPAID: 'bg-blue-100 text-blue-800 border-blue-200',
-                                PAYMENT_IN_PROGRESS: 'bg-blue-100 text-blue-800 border-blue-200',
-                                PRODUCTION_DELAYED: 'bg-blue-100 text-blue-800 border-blue-200',
-                                PRODUCTION_READY: 'bg-blue-100 text-blue-800 border-blue-200',
-                                IN_PRODUCTION: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-                                SHIPPED: 'bg-green-100 text-green-800 border-green-200',
-                                DELIVERED: 'bg-green-100 text-green-800 border-green-200',
-                                REJECTED: 'bg-red-100 text-red-800 border-red-200',
-                                CANCELED: 'bg-gray-100 text-gray-800 border-gray-200',
-                              };
-                              const colors = statusColors[order.luluStatus] || 'bg-gray-100 text-gray-800 border-gray-200';
-                              return (
-                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${colors}`}>
-                                  {order.luluStatus}
-                                </span>
-                              );
-                            }
-                            return null;
-                          }
-                          
-                          // Use stageKey to access reviewStages (more reliable than stage.key)
-                          const stageStatus = order.reviewStages[stage.stageKey]?.status;
-                        // Use stageKey (preBria/postBria/postPdf) to look up flag count, not stage.key
-                        const stageFlagCount = flagCounts[stage.stageKey] || 0;
-                        // Compare with string 'approved' to handle both enum and string values
-                        const isApproved = stageStatus === ReviewStageStatus.APPROVED || stageStatus === 'approved';
-                        const revisionCount = typeof order.revisionCount === 'number' ? order.revisionCount : 0;
-                        const isSecondReview = revisionCount >= 1;
-                        
-                        // Debug logging for badge state
-                        if (stage.stageKey === 'preBria' || stage.stageKey === 'postBria' || stage.stageKey === 'postPdf') {
-                        }
-                        
-                        // Check if stage has been reached
-                        // Pre-Bria: always reached if order exists
-                        // Post-Bria: reached if preBria is approved
-                        // Post-PDF: reached if postBria is approved
-                        let hasBeenReached = false;
-                        if (stage.stageKey === 'preBria') {
-                          hasBeenReached = true; // First stage is always reachable
-                        } else if (stage.stageKey === 'postBria') {
-                          hasBeenReached = order.reviewStages.preBria?.status === ReviewStageStatus.APPROVED || order.reviewStages.preBria?.status === 'approved';
-                        } else if (stage.stageKey === 'postPdf') {
-                          hasBeenReached = order.reviewStages.postBria?.status === ReviewStageStatus.APPROVED || order.reviewStages.postBria?.status === 'approved';
-                        }
-                        
-                        // Priority: Approved > Flags > Pending
-                        if (isApproved) {
-                          return (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border bg-green-100 text-green-800 border-green-200">
-                              Approved
-                            </span>
-                          );
-                        } else if (stageFlagCount > 0) {
-                          // Show flags if they exist, regardless of whether stage has been "reached"
-                          // Flags indicate work that needs attention, so always show them
-                          return <FlaggedBadge count={stageFlagCount} />;
-                        } else if (hasBeenReached) {
-                          // Stage reached but no flags - show Pending with appropriate color
-                          // Use yellow colors if in second review, otherwise gray
-                          const pendingColors = isSecondReview 
-                            ? 'bg-yellow-50 text-yellow-700 border-yellow-200'
-                            : 'bg-gray-100 text-gray-600 border-gray-200';
-                          return (
-                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${pendingColors}`}>
-                              Pending
-                            </span>
-                          );
-                        } else {
-                          // Stage not reached yet - show Pending
-                          return (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border bg-gray-100 text-gray-600 border-gray-200">
-                              Pending
-                        </span>
-                          );
-                        }
-                      })()}
-                    </div>
-                  </button>
-                  );
-                })}
-              </nav>
-            </div>
-
-            {/* Stage Content */}
-            <div className="p-6">
-              {activeStage === ('preBria' as unknown as ReviewStage) && (
-                <PreBriaStage
-                  orderId={order.orderId}
-                  order={order}
-                  isApproved={order.reviewStages.preBria?.status === ReviewStageStatus.APPROVED || order.reviewStages.preBria?.status === 'approved'}
-                  onApprove={async (status) => await handleStageApprove('preBria' as unknown as ReviewStage, status)}
-                  onInitiateWorkflow={() => handleInitiateWorkflow('preBria' as unknown as ReviewStage)}
-                  onRefresh={handleRefreshOrder}
-                  onOrderUpdate={handleOrderUpdate}
-                />
-              )}
-              
-              {activeStage === ('postBria' as unknown as ReviewStage) && (
-                <PostBriaStage
-                  orderId={order.orderId}
-                  order={order}
-                  isApproved={order.reviewStages.postBria?.status === ReviewStageStatus.APPROVED || order.reviewStages.postBria?.status === 'approved'}
-                  onApprove={async (status) => await handleStageApprove('postBria' as unknown as ReviewStage, status)}
-                  onInitiateWorkflow={() => handleInitiateWorkflow('postBria' as unknown as ReviewStage)}
-                  onRefresh={handleRefreshOrder}
-                  onOrderUpdate={handleOrderUpdate}
-                />
-              )}
-              
-              {activeStage === ('postPdf' as unknown as ReviewStage) && (
-                <PostPdfStage
-                  orderId={order.orderId}
-                  order={order}
-                  isApproved={order.reviewStages.postPdf?.status === ReviewStageStatus.APPROVED || order.reviewStages.postPdf?.status === 'approved'}
-                  onApprove={async (status) => await handleStageApprove('postPdf' as unknown as ReviewStage, status)}
-                  onInitiateWorkflow={() => handleInitiateWorkflow('postPdf' as unknown as ReviewStage)}
-                  onRefresh={handleRefreshOrder}
-                  finalApprovalResult={finalApprovalResult}
-                  finalApprovalError={finalApprovalError}
-                  finalApprovalLoading={finalApprovalLoading}
-                  onSendToPrint={() => handleSendToPrint('post-pdf-stage')}
-                  printActionDisabled={printActionDisabled}
-                  printActionPending={printActionPending}
-                  onViewPrintStatus={() => setActiveStage('lulu' as unknown as ReviewStage)}
-                />
-              )}
-
-              {activeStage === ('lulu' as unknown as ReviewStage) && (order.printProvider === 'gelato' ? <GelatoStage order={order} onRefresh={handleRefreshOrder} /> :
-                <LuluStage
-                  orderId={order.orderId}
-                  order={order}
-                  onRefresh={handleRefreshOrder}
-                  onRefreshStatus={handleRefreshLuluStatus}
-                  onCancelOrder={handleCancelLuluOrder}
-                />
-              )}
-            </div>
           </div>
-        </div>
+        </details>
+
       </div>
     </div>
   );

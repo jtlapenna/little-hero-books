@@ -146,14 +146,14 @@ async function main() {
         assert.equal(dbCalls, before); handlers++;
       }
     }
-    assert.equal(handlers, 31);
+    assert.equal(handlers, 32);
     const { POST: acknowledge } = await import('../src/app/api/admin/workflow-alerts/[alertId]/acknowledge/route');
     for (const [headers, expected] of [[{ ...jwtHeader, origin }, 'john@example.test'], [{ authorization: `Bearer ${machine}` }, 'backend-automation']] as const) {
       const response = await acknowledge(req({ ...headers, 'x-admin-email': 'forged@example.test', 'x-admin-user': 'another-forged-actor' }, 'POST'), { params: Promise.resolve({ alertId: '1' }) });
       assert.equal(response.status, 200); assert.equal(actor, expected);
     }
     assert.equal(keyCalls, 1, 'verified issuer JWKS should be cached across requests');
-    console.log('Admin identity: signed claims, CSRF, machine compatibility, 31 actual handler denials, async gating and verified actor attribution passed');
+    console.log('Admin identity: signed claims, CSRF, machine compatibility, 32 actual handler denials, async gating and verified actor attribution passed');
   } finally {
     globalThis.fetch = originalFetch;
     for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key];

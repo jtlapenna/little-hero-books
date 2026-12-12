@@ -76,7 +76,7 @@ export default function HealthDashboard({ refreshInterval = 30000 }: HealthDashb
 
   if (loading && !status) {
     return (
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <div className="animate-pulse">
           <div className="h-4 bg-gray-200 rounded w-1/4 mb-4"></div>
           <div className="space-y-3">
@@ -91,7 +91,7 @@ export default function HealthDashboard({ refreshInterval = 30000 }: HealthDashb
 
   if (error) {
     return (
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <div className="bg-red-50 border border-red-200 rounded-lg p-4">
           <div className="flex items-center">
             <span className="text-red-600 text-xl mr-2">❌</span>
@@ -112,12 +112,12 @@ export default function HealthDashboard({ refreshInterval = 30000 }: HealthDashb
   if (!status) return null;
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       {/* Overall Status */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <div className="flex items-center justify-between mb-4">
+      <div className="bg-white rounded-lg shadow p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="text-xl font-semibold text-gray-900">System Health</h2>
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(status.overall)}`}>
               {getStatusIcon(status.overall)} {status.overall.toUpperCase()}
             </span>
@@ -147,12 +147,12 @@ export default function HealthDashboard({ refreshInterval = 30000 }: HealthDashb
       </div>
 
       {/* Service Checks */}
-      <div className="bg-white rounded-lg shadow p-6">
+      <div className="bg-white rounded-lg shadow p-4 sm:p-6">
         <h3 className="text-lg font-semibold text-gray-900 mb-4">Service Status</h3>
         <div className="space-y-3">
           {status.checks.map((check, index) => (
-            <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded">
-              <div className="flex items-center space-x-3">
+            <div key={index} className="flex flex-wrap items-center justify-between gap-2 p-3 bg-gray-50 rounded">
+              <div className="flex flex-wrap items-center gap-3">
                 <span className="text-lg">{getStatusIcon(check.status)}</span>
                 <div>
                   <div className="font-medium text-gray-900">{check.service}</div>
@@ -175,7 +175,7 @@ export default function HealthDashboard({ refreshInterval = 30000 }: HealthDashb
       </div>
 
       {/* Performance Metrics */}
-      <div className="bg-white rounded-lg shadow p-6">
+      <div className="bg-white rounded-lg shadow p-4 sm:p-6">
         <h3 className="text-lg font-semibold text-gray-900 mb-4">Performance</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>

@@ -1,5 +1,7 @@
 import { requireAdminAuth } from '@/lib/admin-auth';
 import { canonicalPreviewOrderId, findExactPreviewOrder } from '@/lib/customer-preview-access';
+import { hasCompletedW3Assembly } from '@/lib/books/w3-assembly-state';
+import { claimTime } from '@/lib/w2a-execution-failure';
 import { hasActiveW3AssemblyJob, reconcileStoppedW3Claim } from '@/lib/w3-claim-recovery';
 import { assertBookReviewOwnership, invalidateBookReview, BookReviewConflict } from '@/lib/book-review-invalidation';
 import { NextRequest, NextResponse } from 'next/server';
@@ -25,10 +27,23 @@ export const dynamic = 'force-dynamic';
  * 
  * Triggers workflow: Sets next_workflow: '3', execution_status: 'ready_for_processing'
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ orderId: string }> }
-) {
+type Context = { params: Promise<{ orderId: string }> };
+
+export function POST(request: NextRequest, context: Context) {
+  return queueAssembly(request, context, false);
+}
+
+// A server from before guarded recovery only supports POST. A browser left
+// open through a rollback must get a 405 instead of forcing a full rebuild.
+export function PATCH(request: NextRequest, context: Context) {
+  return queueAssembly(request, context, true);
+}
+
+function hasAssemblyOutput(row: Record<string, unknown>) {
+  return hasCompletedW3Assembly(row) || Boolean(row.final_book_url || row.final_cover_url || row.cover_image_url);
+}
+
+async function queueAssembly(request: NextRequest, { params }: Context, recoverOnly: boolean) {
   const auth = await requireAdminAuth(request);
   if (!auth.ok) return auth.response;
 
@@ -41,11 +56,22 @@ export async function POST(
     );
   }
 
-  let body: { regeneration_instructions?: string | null } = {};
+  let body: { regeneration_instructions?: string | null; recovery?: { updatedAt?: unknown; startedAt?: unknown } } = {};
   try {
-    body = await request.json();
+    const text = await request.text();
+    if (text.trim()) {
+      const parsed: unknown = JSON.parse(text);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid request body');
+      body = parsed;
+    }
   } catch {
-    // Empty or invalid JSON body is fine
+    return NextResponse.json({ error: 'Invalid assembly retry request' }, { status: 400 });
+  }
+
+  const hasRecoverySnapshot = body.recovery && typeof body.recovery === 'object' &&
+    !Array.isArray(body.recovery) && Object.keys(body).length === 1;
+  if (recoverOnly ? !hasRecoverySnapshot : body.recovery !== undefined) {
+    return NextResponse.json({ error: 'Invalid assembly retry mode' }, { status: 400 });
   }
 
   try {
@@ -58,7 +84,21 @@ export async function POST(
       );
     }
 
-    if (currentOrder.current_workflow === '3' && currentOrder.execution_status === 'processing') {
+    const recovery = body.recovery;
+    const processingW3 = currentOrder.current_workflow === '3' && currentOrder.execution_status === 'processing';
+    const isSavedFailure = currentOrder.execution_status === 'error_requires_manual_review' && currentOrder.error_type === 'w3_assembly_failed';
+    if (recovery !== undefined) {
+      const sameDisplayedTime = (left: unknown, right: unknown) => {
+        const expected = claimTime(left);
+        return expected !== null && Date.parse(expected) === Date.parse(claimTime(right) ?? '');
+      };
+      if (hasAssemblyOutput(currentOrder) || canonicalPreviewOrderId(currentOrder) !== orderId || !sameDisplayedTime(recovery?.updatedAt, currentOrder.updated_at) ||
+          !(processingW3 || isSavedFailure) || (processingW3 && !sameDisplayedTime(recovery?.startedAt, currentOrder.started_at))) {
+        throw new BookReviewConflict('Assembly status changed. Refresh the order before retrying.');
+      }
+    }
+    const recoveredRowId = currentOrder.id;
+    if (processingW3) {
       if (!await reconcileStoppedW3Claim(currentOrder)) {
         throw new BookReviewConflict('W3 is still active or its stopped execution could not be verified. Inspect Workflow before retrying.');
       }
@@ -71,10 +111,20 @@ export async function POST(
     if (await hasActiveW3AssemblyJob(canonicalOrderId)) {
       throw new BookReviewConflict('An assembly job still owns this book. Inspect Workflow before retrying.');
     }
-    await invalidateBookReview(orderId, 'postPdf');
+    const recoveryVersion = currentOrder.updated_at;
+    const holdVersion = await invalidateBookReview(orderId, 'postPdf', undefined, 'manual', recovery === undefined ? undefined : (row) => {
+      if (row.id !== recoveredRowId || row.updated_at !== recoveryVersion ||
+          row.execution_status !== 'error_requires_manual_review' || row.error_type !== 'w3_assembly_failed' ||
+          hasAssemblyOutput(row)) {
+        throw new BookReviewConflict('Assembly changed or already has output. Refresh the order before retrying.');
+      }
+    });
     currentOrder = await findExactPreviewOrder(orderId);
     if (!currentOrder) throw new BookReviewConflict('Book changed; refresh before regenerating');
     assertBookReviewOwnership(currentOrder, 'postPdf');
+    if (recovery !== undefined && (hasAssemblyOutput(currentOrder) || currentOrder.id !== recoveredRowId || !holdVersion || claimTime(currentOrder.updated_at) !== claimTime(holdVersion))) {
+      throw new BookReviewConflict('Assembly changed while placing its review hold. Refresh the order before retrying.');
+    }
     const orderRowId = Number(currentOrder.id);
     if (!Number.isFinite(orderRowId)) {
       return NextResponse.json(
@@ -116,7 +166,7 @@ export async function POST(
     const perBookOrderId =
       String((currentOrder as { orderId?: string; order_id?: string }).orderId ?? (currentOrder as { order_id?: string }).order_id ?? orderId).trim();
     const orderHints = buildManifestKeyHintOptionsFromOrderLike(currentOrder as Record<string, unknown>);
-    const manifest3Keys = buildManifestKeyCandidates(perBookOrderId, '3', orderHints);
+    const manifest3Keys = recovery === undefined ? buildManifestKeyCandidates(perBookOrderId, '3', orderHints) : [];
     let manifest3Key = manifest3Keys[0] ?? '';
     let manifest3: any = null;
     let manifest3Modified = false;
