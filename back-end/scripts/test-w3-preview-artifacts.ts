@@ -1,11 +1,24 @@
 #!/usr/bin/env tsx
 
+import assertStrict from 'node:assert/strict';
+import { reviewImageSources } from '@/lib/books/review-image-sources';
 import {
   materializeW3PreviewArtifact,
 } from '@/lib/workers/w3-preview-artifacts';
 import {
   materializeW3PreviewArtifactResponse,
 } from '@/app/api/internal/w3/materialize-preview-artifact/route';
+
+const original = '/api/assets/book/orders/ORDER-123/preview-images/p03.png';
+const optimized = 'https://imagedelivery.net/cf-account-hash/cf-page-003/backend';
+assertStrict.deepEqual(reviewImageSources(
+  'https://imagedelivery.net/cf-account-hash/cf-page-003/preview?width=1024', original,
+), [optimized, original]);
+assertStrict.deepEqual(reviewImageSources(optimized, original), [optimized, original]);
+assertStrict.deepEqual(reviewImageSources(undefined, original), [original]);
+const signed = 'https://imagedelivery.net/cf-account-hash/cf-page-003/preview?token=example';
+assertStrict.deepEqual(reviewImageSources(signed, original), [signed, original]);
+assertStrict.deepEqual(reviewImageSources('https://imagedelivery.net.attacker.example/img/preview', original), [original]);
 
 type JsonRecord = Record<string, unknown>;
 
@@ -117,7 +130,7 @@ async function testPagePreviewMaterialization(): Promise<void> {
   assert(
     result.cloudflareImageId === 'cf-page-003' &&
       result.cloudflareImageUrl ===
-        'https://imagedelivery.net/cf-account-hash/cf-page-003/preview?width=1024',
+        'https://imagedelivery.net/cf-account-hash/cf-page-003/backend',
     'Expected page preview materialization to upload to Cloudflare Images and construct the preview variant URL',
   );
   assert(

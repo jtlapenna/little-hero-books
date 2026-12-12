@@ -19,6 +19,8 @@ import { setFlaggedCount } from '@/lib/review-state';
 import { Order } from '@/types/order';
 import { extractApiErrorMessage } from '@/lib/error-handler';
 import { AssetGrid } from '@/components/assets/asset-grid';
+import { ReviewImage } from '@/components/assets/review-image';
+import { reviewImageSources } from '@/lib/books/review-image-sources';
 import { formatDate } from '@/lib/utils';
 import {
   normalizeManifestPageLabel,
@@ -101,12 +103,13 @@ interface PageData {
   pageType?: string;
   storyPageNumber?: number | null;
   previewImageUrl: string;
+  reviewImageSources?: string[];
   cloudflareImageId?: string;
   r2Key?: string;
 }
 
 interface CoverData {
-  fullImageUrl: string;
+  sources: string[];
   isFrontCover?: boolean; // true for front cover (right half), false for back cover (left half)
   isBackCover?: boolean;
 }
@@ -125,6 +128,7 @@ interface Asset {
   id: string;
   name: string;
   url: string;
+  reviewImageSources?: readonly string[];
   isFlagged: boolean;
   hasTransparentBackground?: boolean;
   isMissing?: boolean;
@@ -142,18 +146,18 @@ interface Asset {
 }
 
 // Create spreads from pages, including cover pages if cover image is available
-function createSpreads(pages: PageData[], coverImageUrl?: string): SpreadData[] {
+function createSpreads(pages: PageData[], coverSources: string[]): SpreadData[] {
   const spreads: SpreadData[] = [];
   const orderedPages = [...pages].sort((left, right) => left.pageNumber - right.pageNumber);
   
   // Add front cover spread (blank left, cover right half) if cover is available
-  if (coverImageUrl) {
+  if (coverSources.length) {
     spreads.push({
       spreadNumber: 0,
       leftPage: undefined, // Blank inside cover
       rightPage: undefined,
       coverData: {
-        fullImageUrl: coverImageUrl,
+        sources: coverSources,
         isFrontCover: true,
         isBackCover: false
       },
@@ -184,13 +188,13 @@ function createSpreads(pages: PageData[], coverImageUrl?: string): SpreadData[] 
   }
   
   // Add back cover spread (cover left half, blank right) if cover is available
-  if (coverImageUrl) {
+  if (coverSources.length) {
     spreads.push({
       spreadNumber: spreads.length,
       leftPage: undefined,
       rightPage: undefined, // Blank inside back cover
       coverData: {
-        fullImageUrl: coverImageUrl,
+        sources: coverSources,
         isFrontCover: false,
         isBackCover: true
       },
@@ -256,14 +260,6 @@ export function PostPdfStage({
   const manuallyUnflaggedRef = useRef<Set<string>>(new Set());
   // Track pages that the user has manually flagged (persist across re-renders)
   const manuallyFlaggedRef = useRef<Set<string>>(new Set());
-  // Track if we're using fallback URLs (images not in manifest yet)
-  const [usingFallbackUrls, setUsingFallbackUrls] = useState(false);
-  const [imageLoading, setImageLoading] = useState({ left: true, right: true });
-  const [imageError, setImageError] = useState<{ left: string | null; right: string | null }>({ left: null, right: null });
-  const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null);
-  const [coverImageLoading, setCoverImageLoading] = useState(false);
-  const [coverImageDataUrl, setCoverImageDataUrl] = useState<string | null>(null); // Legacy: previously used for PDFs converted to images (now unused, cover PNG used directly)
-  const coverCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [copied, setCopied] = useState(false);
   const [sendingToPrint, setSendingToPrint] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
@@ -399,25 +395,9 @@ export function PostPdfStage({
   // Track if pages have been loaded (to prevent loading state during polling)
   const pagesLoadedRef = useRef(false);
   // Store loadPages function in ref so it can be called from handlePageReplace
-  const loadPagesRef = useRef<(() => Promise<void>) | null>(null);
+  const loadPagesRef = useRef<((replacedPage?: string) => Promise<void>) | null>(null);
   // Track spreads length for keyboard navigation to avoid stale closures
   const spreadsLengthRef = useRef(0);
-  // Track last spread index to prevent unnecessary loading state resets
-  const lastSpreadIndexRef = useRef<number | null>(null);
-  // Track last spread key to detect if current spread actually changed
-  const lastSpreadKeyRef = useRef<string>('');
-  // Track previous spreads to detect actual content changes
-  const previousSpreadsRef = useRef<SpreadData[]>([]);
-  // Track if ref callback has already handled cached image to prevent multiple calls
-  const coverImageRefHandledRef = useRef<{ 
-    front: boolean; 
-    back: boolean; 
-    lastFrontCoverUrl?: string;
-    lastBackCoverUrl?: string;
-  }>({ front: false, back: false });
-  // Track preloaded images to keep them in browser cache
-  const preloadedImagesRef = useRef<Set<string>>(new Set());
-
   useEffect(() => {
     setCopied(false);
   }, [previewUrl]);
@@ -434,12 +414,6 @@ export function PostPdfStage({
     lastPagesDataRef.current = '';
     pagesLoadedRef.current = false;
     spreadsLengthRef.current = 0;
-    lastSpreadIndexRef.current = null;
-    lastSpreadKeyRef.current = '';
-    previousSpreadsRef.current = [];
-    setCoverImageUrl(null);
-    setCoverImageDataUrl(null);
-    preloadedImagesRef.current.clear(); // Clear preloaded images when order changes
     setCurrentSpreadIndex(0); // Always start at first spread when viewing a new order
   }, [orderId]);
 
@@ -506,29 +480,33 @@ export function PostPdfStage({
   // Load preview images from 3-manifest or construct directly from R2
   useEffect(() => {
     let isMounted = true;
+    let inFlight = false;
+    let reloadQueued = false;
+    const replacementRevisions = new Map<string, number>();
     let intervalId: NodeJS.Timeout | null = null;
 
-    const loadPages = async () => {
+    const loadPages = async (replacedPage?: string, force = false) => {
       if (!isMounted) return;
+      if (replacedPage) {
+        const previous = replacementRevisions.get(replacedPage) ?? 0;
+        replacementRevisions.set(replacedPage, Math.max(Date.now(), previous + 1));
+      }
+      if (inFlight) {
+        if (replacedPage) reloadQueued = true;
+        return;
+      }
 
-      // Don't reload if we already have images from the manifest
-      if (imagesFoundRef.current) {
+      // Once pages are ready, reload only after an explicit replacement.
+      if (imagesFoundRef.current && !replacedPage && !force) {
         console.log('[Pages] Images already found, skipping reload');
         // Make sure loading state is false if we're skipping
         setLoadingPages(false);
         return;
       }
 
-      // Prevent loading state from resetting during polling when pages/images already exist
-      // Use ref to avoid stale closure issues
-      if (pagesLoadedRef.current) {
-        console.log('[Pages] Pages already loaded, skipping loading state during polling');
-        setLoadingPages(false);
-        return;
-      }
-
-      // Only set loading if we're actually going to load new data
-      setLoadingPages(true);
+      inFlight = true;
+      const loadedRevisions = new Map(replacementRevisions);
+      if (!pagesLoadedRef.current) setLoadingPages(true);
       setPagesError(null);
 
       try {
@@ -718,17 +696,6 @@ export function PostPdfStage({
             
             if (previewImages && Array.isArray(previewImages) && previewImages.length > 0) {
               foundInManifest = true;
-              // Use preview images from manifest
-              // Cache-bust preview URLs so W3 reruns (which overwrite keys) show immediately.
-              // This also prevents Cloudflare Images / browser caches from showing stale previews.
-              const previewBust = Date.now();
-              const withBust = (url: string): string => {
-                const base = String(url || '').trim();
-                if (!base) return base;
-                const sep = base.includes('?') ? '&' : '?';
-                return `${base}${sep}v=${previewBust}`;
-              };
-
               pageData = previewImages
                 .sort((a: any, b: any) => a.pageNumber - b.pageNumber)
                 .map((img: any) => {
@@ -750,90 +717,19 @@ export function PostPdfStage({
                   const cloudflareImageUrl = img.cloudflareImageUrl || cfData?.cloudflareImageUrl || null;
                   const cloudflareImageId = img.cloudflareImageId || cfData?.cloudflareImageId || null;
                   
-                  // Debug: Log if Cloudflare data exists for this page
-                  if (cfData) {
-                    console.log(`[Pages] Page ${img.pageNumber} (${pageLabel}): Found Cloudflare data:`, {
-                      hasId: !!cfData.cloudflareImageId,
-                      hasUrl: !!cfData.cloudflareImageUrl,
-                      url: cfData.cloudflareImageUrl?.substring(0, 60) + '...' || null
-                    });
-                  }
-                  
-                  // Helper to validate Cloudflare Images URL
-                  const isValidCloudflareUrl = (url: string | null): boolean => {
-                    if (!url || typeof url !== 'string') return false;
-                    // Must be a valid Cloudflare Images URL: https://imagedelivery.net/{accountHash}/{imageId}/{variant}
-                    return url.startsWith('https://imagedelivery.net/') && url.split('/').length >= 5;
-                  };
-                  
-                  /**
-                   * Pseudocode (preview URL selection)
-                   * - Prefer Cloudflare Images URL (smaller, CDN-served; avoids large PNG proxy truncation)
-                   * - Else use R2 proxy URL (/api/assets/...) when available
-                   * - Else construct a last-resort R2 proxy URL from page number
-                   */
-                  let imageUrl: string;
-
-                  // Priority 1: Cloudflare Images (down-res) for reliable admin preview display
-                  // Note: We still keep r2Key for downloads and replacements.
-                  if (cloudflareImageUrl && isValidCloudflareUrl(cloudflareImageUrl)) {
-                    imageUrl = withBust(cloudflareImageUrl);
-                    console.log(`[Pages] Page ${img.pageNumber}: ✅ Using Cloudflare Images for preview:`, imageUrl.substring(0, 80) + '...');
-                  }
-                  // Priority 2: R2 proxy URL
-                  else if (img.r2Key) {
-                    imageUrl = withBust(`/api/assets/${img.r2Key}`);
-                    console.log(`[Pages] Page ${img.pageNumber}: Using R2 URL:`, imageUrl.substring(0, 80) + '...');
-                  }
-                  else if (img.imageUrl && img.imageUrl.startsWith('/api/assets/') && !img.imageUrl.includes('imagedelivery.net')) {
-                    imageUrl = withBust(img.imageUrl);
-                    console.log(`[Pages] Page ${img.pageNumber}: Using R2 imageUrl:`, imageUrl.substring(0, 80) + '...');
-                  }
-                  // Priority 3: Extract r2Key from imageUrl or construct from page number
-                  else {
-                    const fallbackUrl = img.imageUrl || '';
-                    const r2KeyMatch = fallbackUrl.match(/\/api\/assets\/(.+)$/);
-                    if (r2KeyMatch) {
-                      imageUrl = withBust(`/api/assets/${r2KeyMatch[1]}`);
-                      console.log(`[Pages] Page ${img.pageNumber}: Using extracted R2 key from imageUrl`);
-                    } else {
-                      imageUrl = withBust(`/api/assets/${orderPrefix}/preview-images/${pageLabel}.png`);
-                      console.log(`[Pages] Page ${img.pageNumber}: Using constructed fallback URL`);
-                    }
-                  }
-                  
-                  // Log final URL type for debugging
-                  const isCloudflareUrl = imageUrl.startsWith('https://imagedelivery.net/');
-                  const isR2Url = imageUrl.startsWith('/api/assets/');
-                  console.log(`[Pages] Page ${img.pageNumber}: Final URL type:`, {
-                    type: isCloudflareUrl ? 'Cloudflare Images (WebP)' : isR2Url ? 'R2 (PNG)' : 'Unknown',
-                    hasCloudflareUrl: !!cloudflareImageUrl,
-                    hasR2Key: !!img.r2Key,
-                    hasImageUrl: !!img.imageUrl,
-                    finalUrl: imageUrl.substring(0, 80) + '...',
-                    isUsingCloudflare: isCloudflareUrl
-                  });
-                  
-                  // Ensure r2Key is always set (for download/replace operations)
-                  // Extract r2Key from imageUrl if not already present
-                  let r2Key = img.r2Key;
-                  if (!r2Key && imageUrl) {
-                    // Try to extract from /api/assets/ path (remove query params if present)
-                    const urlWithoutQuery = imageUrl.split('?')[0]; // Remove query params
-                    const r2KeyMatch = urlWithoutQuery.match(/\/api\/assets\/(.+)$/);
-                    if (r2KeyMatch) {
-                      r2Key = r2KeyMatch[1];
-                    } else {
-                      r2Key = `${orderPrefix}/preview-images/${pageLabel}.png`;
-                    }
-                  }
-                  
+                  const storedUrl = typeof img.imageUrl === 'string' ? img.imageUrl : '';
+                  const r2Key = img.r2Key ||
+                    storedUrl.match(/\/api\/assets\/([^?#]+)/)?.[1] ||
+                    `${orderPrefix}/preview-images/${pageLabel}.png`;
+                  const originalUrl = `/api/assets/${r2Key}`;
+                  const sources = reviewImageSources(cloudflareImageUrl || storedUrl, originalUrl);
                   return {
                     pageNumber: pageNum,
                     pageLabel,
                     pageType: pageMeta?.type,
                     storyPageNumber: pageMeta?.storyPageNumber ?? null,
-                    previewImageUrl: imageUrl,
+                    previewImageUrl: sources[0],
+                    reviewImageSources: sources,
                     cloudflareImageId: cloudflareImageId || undefined,
                     r2Key: r2Key || undefined
                   };
@@ -875,7 +771,6 @@ export function PostPdfStage({
         if (pageData.length === 0) {
           console.warn('[Pages] ⚠️ No pagePreviewImages found in manifest, using fallback R2 path pattern');
           console.warn('[Pages] This means either: 1) Workflow 3 hasn\'t completed, or 2) Manifest structure is unexpected');
-          setUsingFallbackUrls(true); // Mark that we're using fallback URLs (images not available yet)
           pageData = pagePlan.map((page) => {
             const r2Key = `${orderPrefix}/preview-images/${page.label}.png`;
             return {
@@ -890,7 +785,6 @@ export function PostPdfStage({
           console.log('[Pages] Fallback: Constructed', pageData.length, 'page URLs using the resolved page labels.');
         } else {
           // Images found in manifest - clear fallback flag
-          setUsingFallbackUrls(false);
           console.log('[Pages] ✓ Successfully loaded', pageData.length, 'pages from manifest');
         }
         
@@ -899,7 +793,8 @@ export function PostPdfStage({
         // Extract cover PNG from manifest we already loaded (reuse manifest3 from pages loading above)
         // Cover PDF is now generated in W4, not available at preview time - use PNG from W3 manifest
         // W3 structure: cover is in an array with pageNumber: -1, pageType: "cover-spread"
-        let coverUrlFromManifest: string | null = coverImageUrl || null; // Use existing if already loaded
+        let coverPreview: unknown;
+        let coverR2Key = `${orderPrefix}/preview-images/cover-spread.png`;
         
         // Extract cover from manifest3 if we have it (from pages loading above)
         if (manifest3) {
@@ -1124,209 +1019,28 @@ export function PostPdfStage({
             console.warn('[Cover] ⚠️ No cover-spread entry found (pageNumber: -1, pageType: "cover-spread") in any checked location');
           }
           
-          if (coverSpreadEntry?.cloudflareImageUrl) {
-            // Ensure URL has variant (add /public if missing)
-            let coverUrl = coverSpreadEntry.cloudflareImageUrl;
-            if (coverUrl && !coverUrl.includes('/public') && !coverUrl.includes('/backend')) {
-              coverUrl = coverUrl.endsWith('/') ? coverUrl + 'public' : coverUrl + '/public';
-            }
-            coverUrlFromManifest = coverUrl;
-            if (!coverImageUrl && coverUrlFromManifest) {
-              setCoverImageUrl(coverUrlFromManifest);
-            }
-            if (coverUrlFromManifest) {
-              console.log('[Cover] ✅ Using Cloudflare Images URL from W3 cover-spread structure:', {
-                pageNumber: coverSpreadEntry.pageNumber,
-                pageType: coverSpreadEntry.pageType,
-                cloudflareImageId: coverSpreadEntry.cloudflareImageId,
-                url: coverUrlFromManifest.substring(0, 80) + '...'
-              });
-            }
-          } else if (coverSpreadEntry) {
-            console.warn('[Cover] ⚠️ Found cover-spread entry but missing cloudflareImageUrl:', coverSpreadEntry);
-          }
-          // Priority 2: Cloudflare Images cover URL (from manifest or top-level) - legacy fallback
-          // BUT: Only use if it's NOT the dedication page URL
-          if (!coverUrlFromManifest && (manifest3?.coverCloudflareImageUrl || pngGen.coverCloudflareImageUrl)) {
-            const legacyCoverUrl = manifest3.coverCloudflareImageUrl || pngGen.coverCloudflareImageUrl;
-            const firstInteriorPageUrl = pageData[0]?.previewImageUrl;
-            if (legacyCoverUrl && firstInteriorPageUrl && legacyCoverUrl === firstInteriorPageUrl) {
-              console.warn('[Cover] ⚠️ Legacy cover URL matches the first interior page URL, skipping legacy fallback');
-            } else if (legacyCoverUrl) {
-              coverUrlFromManifest = legacyCoverUrl;
-              if (!coverImageUrl && coverUrlFromManifest) {
-                setCoverImageUrl(coverUrlFromManifest);
-              }
-              if (coverUrlFromManifest) {
-                console.log('[Cover] ✅ Using Cloudflare Images URL from manifest (legacy):', coverUrlFromManifest.substring(0, 80) + '...');
-              }
-            }
-          }
-          // Priority 3: R2 cover PNG key (from manifest or top-level) - fallback
-          // If cover-spread entry not found, use direct R2 path as fallback
-          if (!coverUrlFromManifest) {
-            const coverR2Key = 
-              manifest3?.coverPngR2Key ||  // Top-level from Build 3A Manifest output
-              (typeof pngGen.coverSpreadImage === 'string' 
-                ? pngGen.coverSpreadImage 
-                : pngGen.coverSpreadImage?.r2Key) ||
-              `${orderPrefix}/preview-images/cover-spread.png`; // Direct R2 path fallback
-            
-            if (coverR2Key) {
-              coverUrlFromManifest = `/api/assets/${coverR2Key}`;
-              if (!coverImageUrl) {
-                setCoverImageUrl(coverUrlFromManifest);
-              }
-              console.log('[Cover] ✅ Using R2 cover PNG (direct path fallback):', coverR2Key);
-            } else {
-              console.warn('[Cover] ⚠️ No cover PNG found in manifest. Expected cover-spread entry (pageNumber: -1) or coverPngR2Key');
-            }
-          }
-        } else {
-          console.warn('[Cover] ⚠️ manifest3 is null, cannot extract cover');
+          const preview = coverSpreadEntry?.cloudflareImageUrl ||
+            manifest3.coverCloudflareImageUrl || pngGen.coverCloudflareImageUrl;
+          const normalizedPreview = reviewImageSources(preview, '')[0];
+          if (normalizedPreview !== pageData[0]?.previewImageUrl) coverPreview = normalizedPreview;
+          coverR2Key = coverSpreadEntry?.r2Key || manifest3.coverPngR2Key ||
+            (typeof pngGen.coverSpreadImage === 'string' ? pngGen.coverSpreadImage : pngGen.coverSpreadImage?.r2Key) ||
+            coverR2Key;
         }
-        
-        // If cover wasn't found in manifest and not already loaded, try loading it separately
-        if (!coverUrlFromManifest && !coverImageUrl && !coverImageDataUrl && !coverImageLoading) {
-          setCoverImageLoading(true);
-          try {
-            // Fetch manifest again (fallback - should rarely happen)
-            const coverManifestUrl = `/api/manifests/${orderPrefix}/manifests/3-manifest.json?v=${Date.now()}`;
-            const manifest3Res = await fetch(coverManifestUrl, {
-              cache: 'no-store',
-            });
-            if (manifest3Res.ok) {
-              const manifest3Raw = await manifest3Res.json();
-              const manifest3ForCover = Array.isArray(manifest3Raw) ? manifest3Raw[0] : manifest3Raw;
-              const pngGen = manifest3ForCover?.pngGeneration || manifest3ForCover?.manifest?.pngGeneration || {};
-              
-              // First, try to find cover-spread entry in fallback fetch
-              let coverSpreadEntry = null;
-              const locationsToCheck = [
-                { name: 'pngGen.coverSpread', arr: pngGen.coverSpread },
-                { name: 'pngGen.pages', arr: pngGen.pages },
-                { name: 'pngGen.storyImages', arr: pngGen.storyImages },
-                { name: 'pngGen.coverSpreadImages', arr: pngGen.coverSpreadImages },
-                { name: 'manifest3ForCover.coverSpread', arr: manifest3ForCover.coverSpread },
-                { name: 'manifest3ForCover.pages', arr: manifest3ForCover.pages },
-              ];
-              
-              for (const location of locationsToCheck) {
-                if (Array.isArray(location.arr)) {
-                  coverSpreadEntry = location.arr.find((entry: any) => 
-                    entry?.pageNumber === -1 && entry?.pageType === 'cover-spread'
-                  );
-                  if (coverSpreadEntry) {
-                    console.log('[Cover] ✅ Found cover-spread in fallback fetch at', location.name);
-                    break;
-                  }
-                }
-              }
-              
-              if (coverSpreadEntry?.cloudflareImageUrl) {
-                // Ensure URL has variant (add /public if missing)
-                let coverUrl = coverSpreadEntry.cloudflareImageUrl;
-                if (coverUrl && !coverUrl.includes('/public') && !coverUrl.includes('/backend')) {
-                  coverUrl = coverUrl.endsWith('/') ? coverUrl + 'public' : coverUrl + '/public';
-                }
-                coverUrlFromManifest = coverUrl;
-                if (coverUrlFromManifest) {
-                  setCoverImageUrl(coverUrlFromManifest);
-                  console.log('[Cover] ✅ Using cover-spread Cloudflare Images URL from fallback fetch:', coverUrlFromManifest.substring(0, 80) + '...');
-                    }
-              } else {
-                // Check legacy locations, but skip if it matches dedication page
-                const firstInteriorPageUrl = pageData[0]?.previewImageUrl;
-                const legacyCoverUrl = manifest3ForCover?.coverCloudflareImageUrl || pngGen.coverCloudflareImageUrl;
-                
-                if (legacyCoverUrl && firstInteriorPageUrl && legacyCoverUrl === firstInteriorPageUrl) {
-                  console.warn('[Cover] ⚠️ Legacy cover URL matches the first interior page URL in fallback, skipping');
-                } else if (legacyCoverUrl) {
-                  // Ensure URL has variant (add /public if missing)
-                  let coverUrl = legacyCoverUrl;
-                  if (coverUrl && !coverUrl.includes('/public') && !coverUrl.includes('/backend')) {
-                    coverUrl = coverUrl.endsWith('/') ? coverUrl + 'public' : coverUrl + '/public';
-                  }
-                  coverUrlFromManifest = coverUrl;
-                  if (coverUrlFromManifest) {
-                    setCoverImageUrl(coverUrlFromManifest);
-                    console.log('[Cover] Using Cloudflare Images URL from manifest (fallback fetch):', coverUrlFromManifest.substring(0, 80) + '...');
-                  }
-                } else {
-                  // Try R2 path directly as final fallback
-                  const coverR2Key = 
-                    manifest3ForCover?.coverPngR2Key ||
-                    (typeof pngGen.coverSpreadImage === 'string' ? pngGen.coverSpreadImage : pngGen.coverSpreadImage?.r2Key) ||
-                    `${orderPrefix}/preview-images/cover-spread.png`; // Direct R2 path fallback
-                  
-                  if (coverR2Key) {
-                    coverUrlFromManifest = `/api/assets/${coverR2Key}`;
-                    setCoverImageUrl(coverUrlFromManifest);
-                    console.log('[Cover] Using R2 cover PNG from manifest (fallback fetch):', coverR2Key);
-                }
-                }
-              }
-            }
-            setCoverImageLoading(false);
-          } catch (e) {
-            if (!isMounted) return;
-            console.log('[Pages] Cover image not available:', e);
-            setCoverImageLoading(false);
-          }
-        } else if (coverUrlFromManifest) {
-          setCoverImageLoading(false);
+
+        for (const page of pageData) {
+          const revision = loadedRevisions.get(page.pageLabel);
+          if (!revision) continue;
+          const sources = (page.reviewImageSources ?? [page.previewImageUrl]).map(source =>
+            source.startsWith('/api/assets/') ? `${source}?v=${revision}` : source);
+          page.reviewImageSources = sources;
+          page.previewImageUrl = sources[0];
         }
-        
-        // Final fallback: If still no cover found, use direct R2 path
-        // This ensures we always have a cover URL even if manifest structure is unexpected
-        if (!coverUrlFromManifest) {
-          const directR2Path = `${orderPrefix}/preview-images/cover-spread.png`;
-          coverUrlFromManifest = `/api/assets/${directR2Path}`;
-          if (!coverImageUrl) {
-            setCoverImageUrl(coverUrlFromManifest);
-          }
-          console.log('[Cover] ✅ Using direct R2 path fallback (final):', directR2Path);
-        }
-        
-        // CRITICAL: Log if we have pageData before creating spreads
-        console.log('[Pages] ⚠️ BEFORE spreads creation - pageData.length:', pageData.length, 'pageData sample:', pageData[0] || 'empty');
-        
-        // Check if pages have actually changed to prevent unnecessary re-renders
         const currentPagesData = JSON.stringify(pageData);
         const pagesChanged = currentPagesData !== lastPagesDataRef.current;
         const isInitialLoad = lastPagesDataRef.current === '';
-        
-        // Determine which cover URL to use (prefer coverUrlFromManifest from this load, then state, then legacy)
-        const effectiveCoverUrl = coverUrlFromManifest || coverImageDataUrl || coverImageUrl || undefined;
-        
-        // Check if cover URL matches the first interior page URL (which would be wrong)
-        const firstInteriorPageUrl = pageData[0]?.previewImageUrl;
-        const coverMatchesInterior = effectiveCoverUrl && firstInteriorPageUrl && effectiveCoverUrl === firstInteriorPageUrl;
-        
-        // Log full URLs (not truncated) to see if they're malformed
-        console.log('[Pages] About to create spreads:', {
-          pageDataLength: pageData.length,
-          hasCoverUrl: !!effectiveCoverUrl,
-          coverUrlFromManifest: coverUrlFromManifest || null,
-          coverImageUrl: coverImageUrl || null,
-          effectiveCoverUrl: effectiveCoverUrl || null,
-          firstInteriorPageUrl: firstInteriorPageUrl || null,
-          coverMatchesInterior: coverMatchesInterior,
-          coverUrlLength: coverUrlFromManifest?.length || 0,
-          effectiveCoverUrlLength: effectiveCoverUrl?.length || 0,
-          firstPage: pageData[0] ? {
-            pageNumber: pageData[0].pageNumber,
-            hasPreviewUrl: !!pageData[0].previewImageUrl,
-            previewImageUrl: pageData[0].previewImageUrl || null
-          } : null
-        });
-        
-        if (coverMatchesInterior) {
-          console.error('[Pages] ❌ ERROR: Cover URL matches the first interior page URL. Cover should come from the cover-spread entry.');
-        }
-        
-        // Always create spreads with current data (pages + cover)
-        const newSpreads = createSpreads(pageData, effectiveCoverUrl);
+        const coverSources = reviewImageSources(coverPreview, `/api/assets/${coverR2Key}`);
+        const newSpreads = createSpreads(pageData, coverSources);
         
         console.log('[Pages] createSpreads returned:', {
           spreadsCount: newSpreads.length,
@@ -1337,7 +1051,7 @@ export function PostPdfStage({
             isCover: newSpreads[0].isCover,
             hasCoverData: !!newSpreads[0].coverData,
             coverDataIsFrontCover: newSpreads[0].coverData?.isFrontCover,
-            coverDataFullImageUrl: newSpreads[0].coverData?.fullImageUrl?.substring(0, 60)
+            coverSourceCount: newSpreads[0].coverData?.sources.length
           } : null,
           lastSpread: newSpreads[newSpreads.length - 1] ? {
             spreadNumber: newSpreads[newSpreads.length - 1].spreadNumber,
@@ -1486,6 +1200,12 @@ export function PostPdfStage({
         console.error('[Pages] Error loading pages:', error);
         setPagesError(error?.message || 'Failed to load pages');
         setLoadingPages(false);
+      } finally {
+        inFlight = false;
+        if (reloadQueued && isMounted) {
+          reloadQueued = false;
+          void loadPages(undefined, true);
+        }
       }
     };
 
@@ -1515,255 +1235,7 @@ export function PostPdfStage({
         intervalId = null;
       }
     };
-  }, [orderId, pdfUrl]); // Removed coverImageUrl and coverImageDataUrl to prevent reload loops
-
-  // Reset image loading state when spread changes (only if spread actually changed)
-  // Compare spread key to prevent unnecessary resets when spreads array is recreated
-  useEffect(() => {
-    let loadingTimeout: NodeJS.Timeout | null = null;
-    
-    const currentSpread = spreads[currentSpreadIndex];
-    if (!currentSpread) {
-      console.warn('[Spreads] No current spread at index:', currentSpreadIndex, 'Total spreads:', spreads.length);
-      // Only reset if we actually had a spread before
-      if (lastSpreadIndexRef.current !== null) {
-        setImageLoading({ left: false, right: false });
-        setImageError({ left: null, right: null });
-      }
-      lastSpreadIndexRef.current = currentSpreadIndex;
-      lastSpreadKeyRef.current = '';
-      return () => {
-        if (loadingTimeout) clearTimeout(loadingTimeout);
-      };
-    }
-    
-    console.log('[Spreads] Current spread:', {
-      index: currentSpreadIndex,
-      hasLeftPage: !!currentSpread.leftPage,
-      hasRightPage: !!currentSpread.rightPage,
-      isCover: currentSpread.isCover,
-      leftPageNumber: currentSpread.leftPage?.pageNumber,
-      rightPageNumber: currentSpread.rightPage?.pageNumber,
-      leftPageUrl: currentSpread.leftPage?.previewImageUrl?.substring(0, 60),
-      rightPageUrl: currentSpread.rightPage?.previewImageUrl?.substring(0, 60),
-    });
-    
-    // Create a stable unique key for this spread based on its content
-    // Include cover URL in key so we detect when cover actually loads (not just when spread is created)
-    const leftPageNum = currentSpread.leftPage?.pageNumber ?? null;
-    const rightPageNum = currentSpread.rightPage?.pageNumber ?? null;
-    const coverType = currentSpread.coverData 
-      ? (currentSpread.coverData.isFrontCover ? 'front' : currentSpread.coverData.isBackCover ? 'back' : 'cover')
-      : null;
-    const coverUrl = currentSpread.coverData?.fullImageUrl ?? null;
-    // Include cover URL in key to detect when cover loads (URL changes from undefined to actual URL)
-    const spreadKey = `${currentSpreadIndex}-${leftPageNum}-${rightPageNum}-${coverType}-${coverUrl ? 'hasCover' : 'noCover'}`;
-    
-    // Only reset loading state if spread index changed OR spread key changed
-    // This prevents resets when spreads array is recreated with same content during polling
-    const indexChanged = lastSpreadIndexRef.current !== currentSpreadIndex;
-    const keyChanged = lastSpreadKeyRef.current !== spreadKey;
-    
-    // Only reset if something actually changed
-    if (indexChanged || keyChanged) {
-    // Set loading to true if there's a page or cover to load
-      // For cover, only set loading if cover URL actually exists (cover has loaded)
-      const hasLeft = !!(currentSpread.leftPage || 
-                        (currentSpread.coverData && currentSpread.coverData.isBackCover && currentSpread.coverData.fullImageUrl));
-      const hasRight = !!(currentSpread.rightPage || 
-                         (currentSpread.coverData && currentSpread.coverData.isFrontCover && currentSpread.coverData.fullImageUrl));
-      
-    setImageLoading({ 
-        left: hasLeft, 
-        right: hasRight
-    });
-    setImageError({ left: null, right: null });
-      
-      // Safety timeout: clear loading state after 30 seconds to prevent infinite loading
-      // This handles cases where images fail to load but onError doesn't fire
-      loadingTimeout = setTimeout(() => {
-        setImageLoading(prev => {
-          // Only clear if still loading (prev hasn't been cleared by onLoad/onError)
-          if (prev.left || prev.right) {
-            console.warn(`[Spreads] Loading timeout for spread ${currentSpreadIndex}, clearing loading state`);
-            return { left: false, right: false };
-          }
-          return prev;
-        });
-      }, 30000);
-      
-      // Reset ref callback flags when spread changes
-      if (indexChanged) {
-        coverImageRefHandledRef.current = { front: false, back: false };
-      }
-      
-      // Update refs to track current spread
-      lastSpreadIndexRef.current = currentSpreadIndex;
-      lastSpreadKeyRef.current = spreadKey;
-    }
-    // If spread hasn't changed (same index and same key), don't reset loading state
-    // This prevents loading state from resetting when spreads are recreated during polling
-    
-    // Cleanup timeout on unmount or when spread changes
-    return () => {
-      if (loadingTimeout) clearTimeout(loadingTimeout);
-    };
-  }, [currentSpreadIndex, spreads]);
-
-  // Check if cover image is already loaded when cover URL changes
-  // This handles the case where the cover loads asynchronously and the image is cached
-  useEffect(() => {
-    const currentSpread = spreads[currentSpreadIndex];
-    if (!currentSpread) return;
-
-    // Only check if loading state is active (prevents unnecessary checks)
-    const needsRightCheck = imageLoading.right && currentSpread.coverData?.isFrontCover && currentSpread.coverData.fullImageUrl;
-    const needsLeftCheck = imageLoading.left && currentSpread.coverData?.isBackCover && currentSpread.coverData.fullImageUrl;
-
-    if (!needsRightCheck && !needsLeftCheck) return;
-
-    let frontCoverImg: HTMLImageElement | null = null;
-    let backCoverImg: HTMLImageElement | null = null;
-    let isMounted = true;
-
-    // Check front cover
-    if (needsRightCheck) {
-      frontCoverImg = new Image();
-      
-      frontCoverImg.onload = () => {
-        if (isMounted) {
-          console.log('[Spreads] ✓ Front cover image verified as loaded');
-          setImageLoading(prev => ({ ...prev, right: false }));
-          setImageError(prev => ({ ...prev, right: null }));
-        }
-      };
-      frontCoverImg.onerror = () => {
-        // Image failed to load - let onError handler deal with it
-        // Don't set error here, let the actual img element's onError handle it
-      };
-      // Set src to trigger load check (will use cache if available)
-      if (currentSpread.coverData?.fullImageUrl) {
-        frontCoverImg.src = currentSpread.coverData.fullImageUrl;
-      }
-    }
-
-    // Check back cover
-    if (needsLeftCheck) {
-      backCoverImg = new Image();
-      
-      backCoverImg.onload = () => {
-        if (isMounted) {
-          console.log('[Spreads] ✓ Back cover image verified as loaded');
-          setImageLoading(prev => ({ ...prev, left: false }));
-          setImageError(prev => ({ ...prev, left: null }));
-        }
-      };
-      backCoverImg.onerror = () => {
-        // Image failed to load - let onError handler deal with it
-        // Don't set error here, let the actual img element's onError handle it
-      };
-      // Set src to trigger load check (will use cache if available)
-      if (currentSpread.coverData?.fullImageUrl) {
-        backCoverImg.src = currentSpread.coverData.fullImageUrl;
-      }
-    }
-
-    // Cleanup function
-    return () => {
-      isMounted = false;
-      if (frontCoverImg) {
-        frontCoverImg.onload = null;
-        frontCoverImg.onerror = null;
-      }
-      if (backCoverImg) {
-        backCoverImg.onload = null;
-        backCoverImg.onerror = null;
-      }
-    };
-  }, [currentSpreadIndex, spreads, imageLoading.left, imageLoading.right]);
-
-  // Preload images for all spreads in the background
-  // This ensures images are cached before user navigates to them
-  useEffect(() => {
-    if (spreads.length === 0) return;
-
-    const preloadImage = (url: string) => {
-      // Skip if already preloaded
-      if (preloadedImagesRef.current.has(url)) {
-        return;
-      }
-
-      const img = new Image();
-      img.onload = () => {
-        preloadedImagesRef.current.add(url);
-        console.log('[Preload] ✓ Preloaded image:', url.substring(0, 80) + '...');
-      };
-      img.onerror = () => {
-        // Silently fail - image will load when needed
-        console.log('[Preload] ✗ Failed to preload:', url.substring(0, 80) + '...');
-      };
-      img.src = url;
-    };
-
-    // Preload all page images and cover images
-    spreads.forEach((spread) => {
-      // Preload left page
-      if (spread.leftPage?.previewImageUrl) {
-        preloadImage(spread.leftPage.previewImageUrl);
-      }
-      // Preload right page
-      if (spread.rightPage?.previewImageUrl) {
-        preloadImage(spread.rightPage.previewImageUrl);
-      }
-      // Preload cover image
-      if (spread.coverData?.fullImageUrl) {
-        preloadImage(spread.coverData.fullImageUrl);
-      }
-    });
-
-    // Also preload adjacent spreads (current + next + previous) with higher priority
-    const currentSpread = spreads[currentSpreadIndex];
-    if (currentSpread) {
-      // Preload current spread images first (already handled above, but ensure they're prioritized)
-      if (currentSpread.leftPage?.previewImageUrl) {
-        preloadImage(currentSpread.leftPage.previewImageUrl);
-      }
-      if (currentSpread.rightPage?.previewImageUrl) {
-        preloadImage(currentSpread.rightPage.previewImageUrl);
-      }
-      if (currentSpread.coverData?.fullImageUrl) {
-        preloadImage(currentSpread.coverData.fullImageUrl);
-      }
-
-      // Preload next spread
-      if (currentSpreadIndex < spreads.length - 1) {
-        const nextSpread = spreads[currentSpreadIndex + 1];
-        if (nextSpread.leftPage?.previewImageUrl) {
-          preloadImage(nextSpread.leftPage.previewImageUrl);
-        }
-        if (nextSpread.rightPage?.previewImageUrl) {
-          preloadImage(nextSpread.rightPage.previewImageUrl);
-        }
-        if (nextSpread.coverData?.fullImageUrl) {
-          preloadImage(nextSpread.coverData.fullImageUrl);
-        }
-      }
-
-      // Preload previous spread
-      if (currentSpreadIndex > 0) {
-        const prevSpread = spreads[currentSpreadIndex - 1];
-        if (prevSpread.leftPage?.previewImageUrl) {
-          preloadImage(prevSpread.leftPage.previewImageUrl);
-        }
-        if (prevSpread.rightPage?.previewImageUrl) {
-          preloadImage(prevSpread.rightPage.previewImageUrl);
-        }
-        if (prevSpread.coverData?.fullImageUrl) {
-          preloadImage(prevSpread.coverData.fullImageUrl);
-        }
-      }
-    }
-  }, [spreads, currentSpreadIndex]);
+  }, [orderId, pdfUrl]);
 
   // Transform PageData to Asset format for AssetGrid
   const transformPagesToAssets = useCallback((pagesData: PageData[], flaggedPages: Set<string> = new Set()): Asset[] => {
@@ -1782,6 +1254,7 @@ export function PostPdfStage({
         id: assetId,
         name: getPageTitle(page),
         url: page.previewImageUrl,
+        reviewImageSources: page.reviewImageSources ?? [page.previewImageUrl],
         isFlagged: shouldBeFlagged,
         hasTransparentBackground: false,
         isMissing: false,
@@ -1952,7 +1425,6 @@ export function PostPdfStage({
         // Reset the refs to force a fresh load from manifest
         imagesFoundRef.current = false;
         pagesLoadedRef.current = false;
-        lastPagesDataRef.current = '';
         
         // Reload pages from manifest (will fetch fresh manifest with updated Cloudflare Images URLs)
         // This ensures we get the new Cloudflare Images URL from the updated manifest
@@ -1960,7 +1432,7 @@ export function PostPdfStage({
         
         // Call loadPages directly to reload from updated manifest
         if (loadPagesRef.current) {
-          await loadPagesRef.current();
+          await loadPagesRef.current(assetId);
           console.log('[PostPdfStage] Pages reloaded from manifest');
         } else {
           // Fallback: if loadPages not available yet, reload page
@@ -2255,8 +1727,13 @@ export function PostPdfStage({
           height: auto;
         }
 
-        .two-page-spread img {
+        .review-spread-page {
           width: 50%;
+          aspect-ratio: 1 / 1;
+        }
+
+        .review-spread-page img {
+          width: 100%;
           height: auto;
           object-fit: contain;
           display: block;
@@ -2286,12 +1763,17 @@ export function PostPdfStage({
           display: block;
         }
 
+        .cover-image-container img {
+          position: absolute;
+          inset-block-start: 0;
+        }
+
         .cover-image-container.front-cover img {
-          object-position: right center;
+          right: 0;
         }
 
         .cover-image-container.back-cover img {
-          object-position: left center;
+          left: 0;
         }
       `}} />
     <div className="space-y-8">
@@ -2480,267 +1962,20 @@ export function PostPdfStage({
 
             {/* Spread Display Area */}
             <div className="bg-gray-100 flex items-center justify-center p-8 relative">
-              {((currentSpread.leftPage || (currentSpread.coverData && currentSpread.coverData.isBackCover)) && imageLoading.left) || 
-                ((currentSpread.rightPage || (currentSpread.coverData && currentSpread.coverData.isFrontCover)) && imageLoading.right) ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-gray-100 z-10">
-                      <Loader2 className="h-8 w-8 text-gray-400 animate-spin" />
-                    </div>
-                  ) : null}
-                  
-              {/* Only show error if not using fallback URLs (images from manifest that actually failed) */}
-              {(imageError.left || imageError.right) && !usingFallbackUrls && (
-                <div className="absolute inset-0 flex items-center justify-center bg-gray-100 z-10">
-                      <div className="text-center">
-                        <AlertCircle className="h-8 w-8 text-red-400 mx-auto mb-2" />
-                    <p className="text-red-600 text-sm">
-                      {imageError.left || imageError.right}
-                    </p>
-                      </div>
-                    </div>
-                  )}
-
               <div className="spread-container w-full max-w-full">
                 <div className="two-page-spread">
-                  {/* Left page - can be regular page or back cover */}
-                  {currentSpread.coverData && currentSpread.coverData.isBackCover ? (
-                    // Back cover: show left half of cover image
-                    currentSpread.coverData.fullImageUrl ? (
-                    <div className="cover-image-container back-cover">
-                      <img
-                          key={`back-cover-${orderId}-${currentSpreadIndex}-${currentSpread.coverData.fullImageUrl.startsWith('data:') ? 'data' : 'url'}-${currentSpread.coverData.fullImageUrl.length}`}
-                        src={currentSpread.coverData.fullImageUrl}
-                        alt="Back Cover"
-                          ref={(img) => {
-                            // Check if image is already loaded (cached) when element is created
-                            // Use a more stable check to prevent infinite loops
-                            if (img && img.complete && img.naturalHeight !== 0 && img.naturalWidth !== 0) {
-                              // Only log and update if we haven't already handled this specific image URL
-                              const currentCoverUrl = currentSpread.coverData?.fullImageUrl;
-                              const lastHandledUrl = coverImageRefHandledRef.current.lastBackCoverUrl;
-                              if (currentCoverUrl && currentCoverUrl !== lastHandledUrl) {
-                                coverImageRefHandledRef.current.back = true;
-                                coverImageRefHandledRef.current.lastBackCoverUrl = currentCoverUrl;
-                                console.log('[Spreads] ✓ Back cover image already loaded (cached):', currentCoverUrl.substring(0, 80) + '...');
-                                // Defer state update to avoid updating during render
-                                setTimeout(() => {
-                                  setImageLoading(prev => ({ ...prev, left: false }));
-                                  setImageError(prev => ({ ...prev, left: null }));
-                                }, 0);
-                              }
-                            } else if (!img) {
-                              // Reset flag when image is unmounted, but keep the URL to prevent re-triggering
-                              // Only reset if we're actually changing spreads
-                            }
-                          }}
-                        onLoad={() => {
-                          console.log('[Spreads] ✓ Back cover image loaded successfully');
-                          setImageLoading(prev => ({ ...prev, left: false }));
-                          setImageError(prev => ({ ...prev, left: null }));
-                        }}
-                        onError={(e) => {
-                          console.error('[Spreads] ✗ Back cover image failed to load:', e);
-                          setImageLoading(prev => ({ ...prev, left: false }));
-                          setImageError(prev => ({ ...prev, left: 'Failed to load back cover' }));
-                        }}
-                        className={`transition-opacity duration-200 ${
-                          imageLoading.left ? 'opacity-0' : 'opacity-100'
-                        }`}
-                        style={{
-                          display: imageError.left ? 'none' : 'block'
-                        }}
-                      />
-                    </div>
-                    ) : (
-                      // Cover URL not available yet - show loading
-                      <div className="white-page flex items-center justify-center">
-                        <Loader2 className="h-8 w-8 text-gray-400 animate-spin" />
-                      </div>
-                    )
-                  ) : currentSpread.leftPage ? (
-                    <img
-                      key={`left-page-${orderId}-${currentSpread.leftPage.pageNumber}-${currentSpreadIndex}`}
-                      src={currentSpread.leftPage.previewImageUrl}
-                      alt={`Page ${currentSpread.leftPage.pageNumber}`}
-                      onLoad={() => {
-                        console.log(`[Spreads] ✓ Left image loaded successfully for page ${currentSpread.leftPage!.pageNumber}`);
-                        setImageLoading(prev => ({ ...prev, left: false }));
-                        setImageError(prev => ({ ...prev, left: null }));
-                      }}
-                      onError={async (e) => {
-                        const img = e.currentTarget;
-                        const url = currentSpread.leftPage!.previewImageUrl;
-                        
-                        // If using fallback URLs, images aren't available yet - don't show error
-                        if (usingFallbackUrls) {
-                          console.log(`[Spreads] Image not available yet for page ${currentSpread.leftPage!.pageNumber} (using fallback URLs)`);
-                          setImageLoading(prev => ({ ...prev, left: false }));
-                          // Don't set error - images just aren't available yet
-                          return;
-                        }
-                        
-                        // If Cloudflare Images URL failed, try to fall back to R2
-                        const pageData = currentSpread.leftPage;
-                        if (url.startsWith('https://imagedelivery.net/') && pageData?.r2Key) {
-                          console.warn(`[Spreads] Cloudflare Images URL failed for page ${currentSpread.leftPage!.pageNumber}, falling back to R2:`, url);
-                          // Update the page data to use R2 URL instead
-                          const r2Url = `/api/assets/${pageData.r2Key}`;
-                          img.src = r2Url;
-                          // Don't set error yet - let R2 URL try to load
-                          return;
-                        }
-                        
-                        // Only show error if we have images from manifest and they fail
-                        try {
-                          const response = await fetch(url, { method: 'HEAD' });
-                          console.error(`[Spreads] ✗ Left image failed to load for page ${currentSpread.leftPage!.pageNumber}:`, {
-                            url,
-                            httpStatus: response.status,
-                            httpStatusText: response.statusText,
-                            error: e
-                          });
-                        } catch (fetchError) {
-                          console.error(`[Spreads] ✗ Left image fetch error for page ${currentSpread.leftPage!.pageNumber}:`, {
-                            url,
-                            fetchError,
-                            error: e
-                          });
-                        }
-                        
-                        setImageLoading(prev => ({ ...prev, left: false }));
-                        setImageError(prev => ({ ...prev, left: `Failed to load page ${currentSpread.leftPage!.pageNumber}` }));
-                      }}
-                      className={`transition-opacity duration-200 ${
-                        imageLoading.left ? 'opacity-0' : 'opacity-100'
-                      }`}
-                      style={{
-                        display: imageError.left ? 'none' : 'block'
-                      }}
-                    />
-                  ) : (
-                    <div className="white-page" />
-                  )}
-                  
-                  {/* Right page - can be regular page or front cover */}
-                  {currentSpread.coverData && currentSpread.coverData.isFrontCover ? (
-                    // Front cover: show right half of cover image
-                    currentSpread.coverData.fullImageUrl ? (
-                    <div className="cover-image-container front-cover">
-                      <img
-                          key={`front-cover-${orderId}-${currentSpreadIndex}-${currentSpread.coverData.fullImageUrl.startsWith('data:') ? 'data' : 'url'}-${currentSpread.coverData.fullImageUrl.length}`}
-                        src={currentSpread.coverData.fullImageUrl}
-                        alt="Front Cover"
-                          ref={(img) => {
-                            // Check if image is already loaded (cached) when element is created
-                            // Use a more stable check to prevent infinite loops
-                            if (img && img.complete && img.naturalHeight !== 0 && img.naturalWidth !== 0) {
-                              // Only log and update if we haven't already handled this specific image URL
-                              const currentCoverUrl = currentSpread.coverData?.fullImageUrl;
-                              const lastHandledUrl = coverImageRefHandledRef.current.lastFrontCoverUrl;
-                              if (currentCoverUrl && currentCoverUrl !== lastHandledUrl) {
-                                coverImageRefHandledRef.current.front = true;
-                                coverImageRefHandledRef.current.lastFrontCoverUrl = currentCoverUrl;
-                                console.log('[Spreads] ✓ Front cover image already loaded (cached):', currentCoverUrl.substring(0, 80) + '...');
-                                // Defer state update to avoid updating during render
-                                setTimeout(() => {
-                                  setImageLoading(prev => ({ ...prev, right: false }));
-                                  setImageError(prev => ({ ...prev, right: null }));
-                                }, 0);
-                              }
-                            } else if (!img) {
-                              // Reset flag when image is unmounted, but keep the URL to prevent re-triggering
-                              // Only reset if we're actually changing spreads
-                            }
-                          }}
-                        onLoad={() => {
-                          console.log('[Spreads] ✓ Front cover image loaded successfully');
-                          setImageLoading(prev => ({ ...prev, right: false }));
-                          setImageError(prev => ({ ...prev, right: null }));
-                        }}
-                        onError={(e) => {
-                            console.error('[Spreads] ✗ Front cover image failed to load:', e, {
-                              url: currentSpread.coverData?.fullImageUrl,
-                              isDataUrl: currentSpread.coverData?.fullImageUrl?.startsWith('data:')
-                            });
-                          setImageLoading(prev => ({ ...prev, right: false }));
-                          setImageError(prev => ({ ...prev, right: 'Failed to load front cover' }));
-                        }}
-                        className={`transition-opacity duration-200 ${
-                          imageLoading.right ? 'opacity-0' : 'opacity-100'
-                        }`}
-                        style={{
-                          display: imageError.right ? 'none' : 'block'
-                        }}
-                      />
-                    </div>
-                    ) : (
-                      // Cover URL not available yet - show loading
-                      <div className="white-page flex items-center justify-center">
-                        <Loader2 className="h-8 w-8 text-gray-400 animate-spin" />
-                      </div>
-                    )
-                  ) : currentSpread.rightPage ? (
-                    <img
-                      key={`right-page-${orderId}-${currentSpread.rightPage.pageNumber}-${currentSpreadIndex}`}
-                      src={currentSpread.rightPage.previewImageUrl}
-                      alt={`Page ${currentSpread.rightPage.pageNumber}`}
-                    onLoad={() => {
-                        console.log(`[Spreads] ✓ Right image loaded successfully for page ${currentSpread.rightPage!.pageNumber}`);
-                        setImageLoading(prev => ({ ...prev, right: false }));
-                        setImageError(prev => ({ ...prev, right: null }));
-                    }}
-                    onError={async (e) => {
-                      const img = e.currentTarget;
-                        const url = currentSpread.rightPage!.previewImageUrl;
-                      
-                        // If using fallback URLs, images aren't available yet - don't show error
-                        if (usingFallbackUrls) {
-                          console.log(`[Spreads] Image not available yet for page ${currentSpread.rightPage!.pageNumber} (using fallback URLs)`);
-                          setImageLoading(prev => ({ ...prev, right: false }));
-                          // Don't set error - images just aren't available yet
-                          return;
-                        }
-                        
-                        // If Cloudflare Images URL failed, try to fall back to R2
-                        const pageData = currentSpread.rightPage;
-                        if (url.startsWith('https://imagedelivery.net/') && pageData?.r2Key) {
-                          console.warn(`[Spreads] Cloudflare Images URL failed for page ${currentSpread.rightPage!.pageNumber}, falling back to R2:`, url);
-                          // Update the page data to use R2 URL instead
-                          const r2Url = `/api/assets/${pageData.r2Key}`;
-                          img.src = r2Url;
-                          // Don't set error yet - let R2 URL try to load
-                          return;
-                        }
-                        
-                        // Only show error if we have images from manifest and they fail
-                      try {
-                        const response = await fetch(url, { method: 'HEAD' });
-                          console.error(`[Spreads] ✗ Right image failed to load for page ${currentSpread.rightPage!.pageNumber}:`, {
-                          url,
-                          httpStatus: response.status,
-                          httpStatusText: response.statusText,
-                          error: e
-                        });
-                      } catch (fetchError) {
-                          console.error(`[Spreads] ✗ Right image fetch error for page ${currentSpread.rightPage!.pageNumber}:`, {
-                          url,
-                          fetchError,
-                          error: e
-                        });
-                      }
-                      
-                        setImageLoading(prev => ({ ...prev, right: false }));
-                        setImageError(prev => ({ ...prev, right: `Failed to load page ${currentSpread.rightPage!.pageNumber}` }));
-                    }}
-                      className={`transition-opacity duration-200 ${
-                        imageLoading.right ? 'opacity-0' : 'opacity-100'
-                    }`}
-                    style={{
-                        display: imageError.right ? 'none' : 'block'
-                    }}
-                  />
-                  ) : (
-                    <div className="white-page" />
-              )}
+                  {(['left', 'right'] as const).map(side => {
+                    const cover = currentSpread.coverData;
+                    if (cover && (side === 'left' ? cover.isBackCover : cover.isFrontCover)) {
+                      return <div key={side} className={`cover-image-container ${side === 'left' ? 'back-cover' : 'front-cover'}`}>
+                        <ReviewImage sources={cover.sources} alt={side === 'left' ? 'Back Cover' : 'Front Cover'} />
+                      </div>;
+                    }
+                    const page = side === 'left' ? currentSpread.leftPage : currentSpread.rightPage;
+                    return page ? <div key={side} className="review-spread-page">
+                      <ReviewImage sources={page.reviewImageSources ?? [page.previewImageUrl]} alt={getPageTitle(page)} />
+                    </div> : <div key={side} className="white-page" />;
+                  })}
                 </div>
               </div>
             </div>

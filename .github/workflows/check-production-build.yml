@@ -111,6 +111,8 @@ jobs:
           npm run test:configured-pose
           npm run test:pose-revision-resolution
           npm run test:final-book-flying-orientation
+          npm run test:w3-preview-artifacts
+          node --import tsx scripts/test-normalization-containment.ts
           npm run test:updated-test-book-copy
           npm run test:gelato-print-routing
           GELATO_TEST_PREFLIGHT_DIR="$RUNNER_TEMP/gelato-print-preflight" npm run test:gelato-print-pdf

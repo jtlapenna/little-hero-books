@@ -3,11 +3,13 @@
 import { useState, useRef, useEffect } from 'react';
 import { Download, Upload, Flag, CheckCircle, Eye } from 'lucide-react';
 import { ImageLightbox } from './image-lightbox';
+import { ReviewImage } from './review-image';
 
 interface Asset {
   id: string;
   name: string;
   url: string;
+  reviewImageSources?: readonly string[];
   isFlagged: boolean;
   hasTransparentBackground?: boolean;
   isMissing?: boolean;
@@ -117,7 +119,8 @@ export function AssetGrid({
       if (updatedAsset) {
         // Update if URL changed (for flip/replace), flagged state changed, or pendingRevisionUrl changed
         if (
-          updatedAsset.url !== selectedAsset.url || 
+          updatedAsset.url !== selectedAsset.url ||
+          updatedAsset.reviewImageSources?.join() !== selectedAsset.reviewImageSources?.join() ||
           updatedAsset.isFlagged !== selectedAsset.isFlagged ||
           updatedAsset.pendingRevisionUrl !== selectedAsset.pendingRevisionUrl
         ) {
@@ -277,6 +280,8 @@ export function AssetGrid({
                     <div className="text-xs text-gray-500 mt-1">{asset.attempts} attempt{asset.attempts !== 1 ? 's' : ''}</div>
                   )}
                 </div>
+              ) : asset.reviewImageSources ? (
+                <ReviewImage sources={asset.reviewImageSources} alt={asset.name} loading="lazy" className="max-w-full max-h-full object-contain" />
               ) : (
               <img
                 key={`${asset.id}:${asset.url}:${retrySuffix.get(asset.id) ?? 0}`}
@@ -534,6 +539,7 @@ export function AssetGrid({
           isOpen={!!selectedAsset}
           onClose={() => setSelectedAsset(null)}
           imageUrl={selectedAsset.url}
+          reviewImageSources={selectedAsset.reviewImageSources}
           imageName={selectedAsset.name}
           onDownload={() => onDownload(selectedAsset.id)}
           onReplace={(file) => onReplace(selectedAsset.id, file)}
