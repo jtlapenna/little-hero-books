@@ -9,9 +9,12 @@ import {buildW3PreviewPlan} from '../src/lib/books/w3-preview-plan';
 import {buildBgRemovedPoseAssetKey} from '../src/lib/order-paths';
 async function main(){
  globalThis.fetch=async()=>{throw Error('Orientation fixture forbids network');};
- const config=BookConfigSchema.parse(JSON.parse(readFileSync(resolve('../tools/inner-voice-placement-editor/final-book-revisions-20261117/candidate-config.json'),'utf8')));
+ const configs=[
+  resolve('../tools/inner-voice-placement-editor/final-book-revisions-20261117/candidate-config.json'),
+  resolve('src/lib/books/configs/book-finding-our-inner-voice/v15.json'),
+ ].map(file=>BookConfigSchema.parse(JSON.parse(readFileSync(file,'utf8'))));
  let checked=0;
- for(const formatId of ['amazon','standard'])for(const animalGuide of ['cat','dog','owl','lion','tiger','penguin','unicorn','t-rex']){
+ for(const config of configs)for(const formatId of ['amazon','standard'])for(const animalGuide of ['cat','dog','owl','lion','tiger','penguin','unicorn','t-rex']){
   const orderId='SYNTHETIC-FLYING',characterHash='synthetic-flying-character';
   const w0=buildW0RunManifestFromConfig(config,{orderId,rootOrderId:orderId,platform:formatId==='amazon'?'amazon':'d2c',formatId,characterHash,input:{characterSpecs:{childName:'Luca',age:2,animalGuide,skinTone:'light',hairColor:'light-brown',hairStyle:'side-part',favoriteColor:'red'},bookSpecs:{bookId:config.bookId,formatId,testMode:true}}});
   const prefix=w0.artifacts.orderPrefix;
@@ -21,7 +24,13 @@ async function main(){
   const hero=page.pageHtml.match(/<img[^>]*data-layer-id="hero"[^>]*>/)?.[0];assert.ok(hero);assert(!hero.includes('scaleX(-1)'),formatId+'/'+animalGuide+' mirrors accepted flying pose');
   assert(hero.includes(buildBgRemovedPoseAssetKey(characterHash,11,config.bookId)),'Uses accepted removed pose11');
   assert(!/filter:|opacity:/.test(hero),'No renderer shading/filter override');
-  assert(page.pageHtml.includes('data-layer-id="guide-flying"'),'Guide preserved');checked++;
+  const guide=page.pageHtml.match(/<img[^>]*data-layer-id="guide-flying"[^>]*>/)?.[0];
+  assert.ok(guide,'Guide preserved');
+  if(config.version===15){
+   assert.equal(Number(hero.match(/left:([\d.]+)px/)?.[1]),265.9696951723654,'Hero is 89 px closer in W3 HTML');
+   assert.equal(Number(guide.match(/left:([\d.]+)px/)?.[1]),1133.4720440240374,'Guide did not move');
+  }
+  checked++;
  }
  console.log(JSON.stringify({passed:true,actualW0W3Html:true,formatGuideCases:checked,networkCalls:0,generationCalls:0}));
 }

@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { ReviewImage } from './review-image';
 import { X, Download, Upload, Flag, CheckCircle, RotateCcw, Sparkles } from 'lucide-react';
 
 interface ImageLightboxProps {
   isOpen: boolean;
   onClose: () => void;
   imageUrl: string;
+  reviewImageSources?: readonly string[];
   imageName: string;
   onDownload: () => void;
   onReplace: (file: File) => void;
@@ -61,6 +63,7 @@ export function ImageLightbox({
   isOpen,
   onClose,
   imageUrl,
+  reviewImageSources,
   imageName,
   onDownload,
   onReplace,
@@ -1195,17 +1198,25 @@ export function ImageLightbox({
                 showBlackBackground ? 'bg-black' : 'bg-transparent'
               }`}
             >
-              <img
-                src={withRetryParam(imageUrl, mainImageRetry, 'lr')}
-                alt={imageName}
-                className="max-w-full max-h-[60vh] object-contain mx-auto"
-                onLoad={() => {
-                  if (mainRetryTimerRef.current) clearTimeout(mainRetryTimerRef.current);
-                }}
-                onError={() => {
-                  scheduleMainRetry();
-                }}
-              />
+              {reviewImageSources ? (
+                <ReviewImage
+                  sources={reviewImageSources}
+                  alt={imageName}
+                  className="max-w-full max-h-[60vh] object-contain mx-auto"
+                />
+              ) : (
+                <img
+                  src={withRetryParam(imageUrl, mainImageRetry, 'lr')}
+                  alt={imageName}
+                  className="max-w-full max-h-[60vh] object-contain mx-auto"
+                  onLoad={() => {
+                    if (mainRetryTimerRef.current) clearTimeout(mainRetryTimerRef.current);
+                  }}
+                  onError={() => {
+                    scheduleMainRetry();
+                  }}
+                />
+              )}
               
               {/* Background Toggle for Transparent Images */}
               {hasTransparentBackground && onToggleBackground && (

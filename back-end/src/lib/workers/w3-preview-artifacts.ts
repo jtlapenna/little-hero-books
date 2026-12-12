@@ -220,7 +220,7 @@ function resolvePageType(
 function resolveCloudflareVariant(
   documentKind: W3PreviewDocumentKind,
 ): string {
-  return documentKind === 'cover-preview' ? 'public' : 'preview?width=1024';
+  return documentKind === 'cover-preview' ? 'public' : 'backend';
 }
 
 async function parseJsonResponse(response: Response): Promise<JsonRecord> {
@@ -313,10 +313,12 @@ async function uploadToCloudflare(
       : [];
     const cloudflareImageId = firstString(result.id, images[0]?.id);
     const variant = resolveCloudflareVariant(input.documentKind);
+    const variants = Array.isArray(result.variants) ? result.variants : [];
     const cloudflareImageUrl =
       firstString(
-        Array.isArray(result.variants) ? result.variants[0] : null,
-        Array.isArray(result.variants) ? result.variants[1] : null,
+        variants.find((value: unknown) => typeof value === 'string' && value.endsWith('/' + variant)),
+        variants[0],
+        variants[1],
       ) ??
       (cloudflareImageId && accountHash
         ? `https://imagedelivery.net/${accountHash}/${cloudflareImageId}/${variant}`

@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "37c82e1a732fe432c66f6eb76aca7bd4df985949616f94d9309faa36ff7603ca",
+  "sourceSnapshotSha256": "b7127c2d1af2b02a3f0d313d8b0aee4f5cec992748014475162a51566c94d8d6",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -717,7 +717,7 @@
     {
       "path": "back-end/scripts/test-final-book-flying-orientation.ts",
       "kind": "source",
-      "sha256": "0e26817683a2f3b7aaeb4bd3f827c41574e42a6dfb98fe1c0154d413ea7861c7"
+      "sha256": "8414f2100f7ab547010a161c0d575d86e6fa044e184c736225499e1487237f43"
     },
     {
       "path": "back-end/scripts/test-gelato-admission-settlement-boundaries.ts",
@@ -1297,7 +1297,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/replace-image/route.ts",
       "kind": "source",
-      "sha256": "bc4653a146398bea5db84022b160681e28a092d49102613ceb9bede889be78ba"
+      "sha256": "24135c1ca958d2a008e95e49be5c2fa8c308ed6791789a5788119d8feda9b162"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/reset/route.ts",
@@ -1352,7 +1352,7 @@
     {
       "path": "back-end/src/components/stages/post-pdf-stage.tsx",
       "kind": "source",
-      "sha256": "b42f3751c1dca5e0fa79abe5d11da39660b43149d6bd758e9ca8e6f53752fd2b"
+      "sha256": "14ec5a0366390bf5440140eee18074eabf01a00b71fc404034ddd88de10db83d"
     },
     {
       "path": "back-end/src/components/stages/workflow-test-print-review.tsx",

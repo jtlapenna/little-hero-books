@@ -523,7 +523,7 @@ export async function POST(
               cloudflareImageId = cloudflareData.result.id;
               // Construct Cloudflare Images URL with optimized width for previews
               // Using width=1024 for admin preview (balance between quality and file size)
-              cloudflareImageUrl = `https://imagedelivery.net/${accountHash}/${cloudflareImageId}/preview?width=1024`;
+              cloudflareImageUrl = `https://imagedelivery.net/${accountHash}/${cloudflareImageId}/backend`;
               console.log(`[Replace Image API] ✅ Successfully uploaded to Cloudflare Images: ${cloudflareImageId}`);
             } else {
               console.warn(`[Replace Image API] Cloudflare Images upload succeeded but no image ID in response:`, cloudflareData);
