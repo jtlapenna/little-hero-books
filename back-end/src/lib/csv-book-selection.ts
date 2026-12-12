@@ -4,7 +4,7 @@ import { canonicalCsvCustomizationIdentity } from './csv-upload-helpers';
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { BookConfig } from '@/lib/books/types';
-import { collectOrderPathLikes, extractBookIdFromOrderPathLike, extractBookIdFromPathLike } from '@/lib/order-paths';
+import { collectOrderPathLikes, extractBookIdFromOrderPathLike, extractBookIdFromPathLike, extractManifestKey } from '@/lib/order-paths';
 import { calculateCharacterHash } from '@/lib/character-hash';
 
 export const CSV_INNER_VOICE_BOOK_ID = 'book-finding-our-inner-voice';
@@ -543,7 +543,8 @@ function assertTuple(row: Row, selection: CsvItemBookTuple, allowW0ProductInfo =
     item.formatId === selection.formatId && item.configVersion === selection.configVersion;
   // W0 replaces single-book product_info with order details and freezes the tuple in print columns.
   const hasW0ProductInfo = allowW0ProductInfo && text(row.one_manifest_url) &&
-    row.print_manifest_key === row.one_manifest_url && row.print_book_id === selection.bookId &&
+    text(row.print_manifest_key) && row.print_manifest_key === extractManifestKey(row.one_manifest_url) &&
+    row.print_book_id === selection.bookId &&
     row.print_format_id === selection.formatId && row.print_config_version === selection.configVersion;
   if (!matchesTuple(specs) || (!matchesTuple(info) && !hasW0ProductInfo)) {
     fail('CSV row is missing its canonical frozen selection');

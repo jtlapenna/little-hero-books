@@ -125,11 +125,18 @@ async function main() {
   assert.equal(w0.length,replayW0+1);
   assert.equal(JSON.stringify(progressed),beforeReplay);
   customizationAvailable=false;
+  progressed.one_manifest_url=origin+'/api/manifests/'+ordinaryManifest.manifestKey+'?v=2';
   const duplicate=await upload(addColumn(csv('AUTO-MATCH'),'asin','B0G4QPLWKH'),human,false);
   const duplicateBody=await duplicate.json();
   assert.deepEqual(duplicateBody.details.already_imported_orders,['AUTO-MATCH']);
   assert.equal(duplicateBody.summary.errors,0);
   assert.deepEqual(duplicateBody.details.w0_triggered,[]);
+  progressed.one_manifest_url=origin+'/api/manifests/'+ordinaryManifest.manifestKey.replace('AUTO-MATCH','DIFFERENT-ORDER');
+  const wrongPointer=await upload(addColumn(csv('AUTO-MATCH'),'asin','B0G4QPLWKH'),human,false);
+  const pointerBody=await wrongPointer.json();
+  assert.deepEqual(pointerBody.details.already_imported_orders,[]);
+  assert.equal(pointerBody.summary.errors,1);
+  progressed.one_manifest_url=ordinaryManifest.manifestKey;
   customizationAvailable=true;
   const conflict=await upload(addColumn(csv('AUTO-MATCH','2'),'asin','B0G4QPLWKH'),human,false);
   const conflictBody=await conflict.json();
