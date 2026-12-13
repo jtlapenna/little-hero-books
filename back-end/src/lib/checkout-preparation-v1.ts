@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import storefrontPrice from '../../../shared/storefront-price.json';
 import { calculateCharacterHash, calculatePreviewHash } from '@/lib/character-hash';
 import { buildSiblingOrderId } from '@/lib/sibling-order-helpers';
 import type Stripe from 'stripe';
@@ -97,7 +98,7 @@ const BodySchema = z.object({
   books: z.array(BookItemSchema).min(1).max(5).optional(),
 });
 
-const DEFAULT_AMOUNT_CENTS = 2999; // $29.99
+const DEFAULT_AMOUNT_CENTS = storefrontPrice.bookPriceCents;
 
 export type CheckoutBody = z.infer<typeof BodySchema>;
 type BookInput = { character_specs: Record<string, unknown>; dedication?: string };

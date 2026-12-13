@@ -13,6 +13,16 @@ OWN = 'docs/security/book-layout-source-evidence-2026-10-30'
 PARENT = 'docs/security/lhl-cron-source-evidence-2026-10-23'
 EFFECTS = ['canInstall', 'canExecute', 'liveAcceptanceRenewed', 'suiteExecutionRenewed']
 ADDED = {
+    'back-end/scripts/test-checkout-preparation-route.ts',
+    'back-end/scripts/test-gelato-lifecycle.ts',
+    'back-end/scripts/test-gelato-notifications.ts',
+    'back-end/src/lib/checkout-preparation-v1.ts',
+    'frontend/src/components/create/islands/CheckoutForm.tsx',
+    'frontend/src/lib/storefrontPrice.ts',
+    'frontend/src/pages/index.astro',
+    'frontend/src/pages/our-books.astro',
+    'frontend/src/pages/preview.astro',
+    'shared/storefront-price.json',
     'back-end/src/app/api/internal/workflow-jobs/report-failure/route.ts',
     'back-end/src/lib/workflow-failure-observer.ts',
     'scripts/w15-failure-routing.cjs',
@@ -293,6 +303,7 @@ ADDED = {
     'docs/n8n-workflow-files/repo-centric/workflows/w2B-sw1-single-pose.repo-centric.json',
 }
 REBOUND = {
+    'back-end/src/lib/books/gelato-lifecycle.ts',
     'back-end/scripts/test-w2a-frozen-generation-input.ts',
     'back-end/scripts/test-w2a-base-input.ts',
     'back-end/package-lock.json',
@@ -380,7 +391,7 @@ def verify(root=ROOT, evidence=EVIDENCE, source=False):
     inherited = {item['path']: item for item in parent['files'] if item['kind'] == 'source'}
     sources = [item for item in rows if item['kind'] == 'source']
     current = {item['path']: item for item in sources}
-    assert len(inherited) == 147 and len(current) == 423, 'Unexpected source count'
+    assert len(inherited) == 147 and len(current) == 433, 'Unexpected source count'
     assert set(current) == set(inherited) | ADDED and not set(inherited) & ADDED, 'Lost or unexpected source coverage'
     assert manifest['addedSourcePaths'] == sorted(ADDED) and manifest['reboundSourcePaths'] == sorted(REBOUND), 'Source change ledger differs'
     for path, item in inherited.items():

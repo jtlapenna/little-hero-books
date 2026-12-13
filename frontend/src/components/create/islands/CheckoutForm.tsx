@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useState, useCallback } from 'react';
+import { BOOK_PRICE_CENTS } from '../../../lib/storefrontPrice';
 import { load, save, clear } from '../../../lib/createFlow/createFlowStorage';
 import { DEFAULT_PROD_API_BASE } from '../../../lib/apiBase';
 import { getActiveD2CBookConfig } from '../../../lib/createFlow/bookConfig';
@@ -15,9 +16,6 @@ const API_BASE =
   (import.meta as { env?: { PUBLIC_API_URL?: string; PUBLIC_BACKEND_URL?: string; PROD?: boolean } }).env?.PUBLIC_API_URL ??
   (import.meta as { env?: { PUBLIC_API_URL?: string; PUBLIC_BACKEND_URL?: string; PROD?: boolean } }).env?.PUBLIC_BACKEND_URL ??
   ((import.meta as { env?: { PROD?: boolean } }).env?.PROD ? DEFAULT_PROD_API_BASE : '');
-
-/** Book price (cents). Must match backend DEFAULT_AMOUNT_CENTS. */
-const BOOK_PRICE_CENTS = 2999;
 
 /** Reuse window for checkout idempotency key (ms). */
 const IDEMPOTENCY_TTL_MS = 30 * 60 * 1000;

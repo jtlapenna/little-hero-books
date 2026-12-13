@@ -76,6 +76,15 @@ async function main() {
       if (platform === 'amazon') {
         await refreshGelatoSubmission(identity.submissionId, { store, get: async () => before, loadOrder: dependencies.loadOrder });
         assert.equal(intents.length, 0, 'Amazon canonical targets never emit D2C printing email');
+        const shipment = { shipmentMethodUid: 'usps_ground_advantage', packages: [] };
+        context.providerOrders[0].snapshot = { ...before, shipment };
+        const withLabel = { ...before, shipment: { ...shipment, packages: [{ id: 'early-label',
+          orderItemIds: before.items.map(book => book.id), trackingCode: '9400000000000000000001',
+          trackingUrl: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400000000000000000001' }] } };
+        const labelRefresh = await refreshGelatoSubmission(identity.submissionId,
+          { store, get: async () => withLabel, loadOrder: dependencies.loadOrder });
+        assert.equal(labelRefresh.needsAttention, false);
+        assert.equal(intents.length, 0, 'A label on an in-production order must not confirm Amazon shipment');
       }
       const shipped = GelatoProviderOrderSchema.parse({ ...before, fulfillmentStatus: 'shipped', updatedAt: '2026-10-11T13:00:00Z', items: before.items.map((item) => ({ ...item, fulfillmentStatus: 'shipped' })),
         shipment: { shipmentMethodUid: 'usps_ground_advantage', shipmentMethodName: 'USPS Ground Advantage', packages: [{ id: 'parcel-1', orderItemIds: before.items.map((item) => item.id), trackingCode: 'tracking-1', trackingUrl: 'https://tracking.example.test/1' }] } });

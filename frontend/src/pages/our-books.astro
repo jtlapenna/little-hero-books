@@ -1,4 +1,5 @@
 ---
+import { BOOK_PRICE } from '../lib/storefrontPrice';
 import Layout from '../layouts/Layout.astro';
 import Hero from '../components/Hero.astro';
 import Button from '../components/Button.astro';
@@ -37,6 +38,9 @@ import Button from '../components/Button.astro';
                 strength, listen to themselves, and find the bravery to be exactly who they are.
               </p>
               <div class="book-details">
+                <div class="book-detail-item">
+                  <strong>Price</strong> {BOOK_PRICE} plus shipping
+                </div>
                 <div class="book-detail-item">
                   <strong>Age Range:</strong> Ages 0-7, sweet spot ages 3-6
                 </div>
