@@ -9,11 +9,13 @@ export function GelatoObservationDetails({ details }: { details: GelatoPrintInsp
   return <div className="space-y-4 text-sm text-gray-700" aria-label="Gelato checks and fulfillment costs">
     <div>
       <h3 className="font-medium text-gray-900">Status checks</h3>
+      {details.amazonTracking === 'configured' ? <p>Amazon tracking checks configured. The latest provider check for each order appears below.</p> : <>
       <p>Automatic checks: {polling?.enabled ? 'Enabled' : 'Off'}{polling?.monitoringComplete ? ' · Follow-up period ended' : ''}</p>
       <p>Last completed provider check: {time(polling?.lastSuccessfulCheckAt)}</p>
       {polling?.lastAttemptAt && <p>Last attempt: {time(polling.lastAttemptAt)}{polling.lastResult === 'failed' ? ' · Failed; last known status retained' : polling.lastResult === 'requires_review' ? ' · Needs review' : ''}</p>}
       {polling?.enabled && !polling.monitoringComplete && <p>Next check due: {time(polling.nextAttemptAt)}</p>}
       {polling?.stale && <p role="status" className="text-amber-800">Status checks are overdue. Use refresh or investigate the scheduler.</p>}
+      </>}
     </div>
     {details.orders.map(entry => <div key={entry.id}>
       <p className="break-all font-medium">Provider order {entry.id}</p>

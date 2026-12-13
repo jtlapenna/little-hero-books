@@ -970,7 +970,7 @@ function WorkflowJobsPageContent() {
         <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 className="admin-title">Operations</h1>
-            <p className="admin-subtitle">Workflow activity, alerts, and health across orders.</p>
+            <p className="admin-subtitle">Review exceptions here. Open an order to fix it.</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -1016,21 +1016,28 @@ function WorkflowJobsPageContent() {
         )}
 
         {data && (
-          <div className="mb-5">
-            <p className="mb-2 text-sm font-semibold text-gray-600">Current view</p>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-3 rounded-xl border border-gray-200 bg-white p-3 sm:grid-cols-4 sm:p-4">
-            {[
-              { label: 'Active work', count: data.summary.activeCount },
-              { label: 'Jobs needing attention', count: attentionCount },
-              { label: 'Open watchdog alerts', count: openAlertCount },
-              { label: 'Finished in this view', count: data.summary.succeededCount },
-            ].map(({ label, count }) => <div key={label} className="px-1">
-              <dt className="text-sm text-gray-600">{label}</dt><dd className="text-2xl font-semibold">{count}</dd>
-            </div>)}
-            </dl>
-          </div>
+          <section aria-label="Orders needing attention" className="mb-5 rounded-xl border border-gray-200 bg-white px-5 py-4">
+            <h2 className="font-semibold">Needs attention ({attentionCount})</h2>
+            {selectedOrderId && <p className="mt-2 break-all text-sm">Filtered to {selectedOrderId}
+              {exactInspectedOrder && <Link className="ml-3 font-semibold underline" href={'/orders/' + encodeURIComponent(selectedOrderId)}>Open order</Link>}
+              <Link href="/admin/workflow-jobs" className="ml-3 underline">Show all</Link></p>}
+            {attentionCount === 0 && <p className="mt-2 text-sm text-gray-600">No failed jobs or pending retries in this view.</p>}
+            <ul className="divide-y divide-gray-200">
+              {data.jobs.filter(job => ['failed', 'retry_waiting', 'dead_lettered'].includes(job.status)).map(job => (
+                <li key={job.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                  <div className="min-w-0 break-words">
+                    <strong>{job.orderId || 'Job ' + job.id}</strong> · {stageDisplayLabel(job.stage)} · {humanizeMachineValue(job.status)}
+                    {job.lastErrorMessage && <p className="mt-1 line-clamp-2 text-gray-600">{job.lastErrorMessage}</p>}
+                  </div>
+                  {job.orderId && <Link className="font-semibold underline" href={'/orders/' + encodeURIComponent(job.orderId) + '?panel=workflow'}>Open order</Link>}
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
+        <details className="mb-4 rounded-xl border border-gray-200 bg-white">
+          <summary className="cursor-pointer px-5 py-4 font-semibold">Active work ({activeWorkCount})</summary>
         <div className="mb-6 rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="border-b border-gray-200 px-5 py-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1198,7 +1205,10 @@ function WorkflowJobsPageContent() {
             </div>
           )}
         </div>
+        </details>
 
+        <details className="mb-4 rounded-xl border border-gray-200 bg-white" open={openAlertCount > 0 || alertsData?.storageMode === "fallback"}>
+          <summary className="cursor-pointer px-5 py-4 font-semibold">Workflow alerts ({openAlertCount})</summary>
         <div className="mb-6 rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="border-b border-gray-200 px-5 py-4">
             <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
@@ -1312,6 +1322,9 @@ function WorkflowJobsPageContent() {
           )}
         </div>
 
+        </details>
+        <details className="mb-4 rounded-xl border border-gray-200 bg-white" open={Boolean(selectedOrderId || selectedStage || selectedStatus)}>
+          <summary className="cursor-pointer px-5 py-4 font-semibold">Filter orders and jobs</summary>
         <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
           <form className="grid gap-4 lg:grid-cols-[1.6fr_0.7fr_0.7fr_auto]" onSubmit={handleSubmit}>
             <div>
@@ -1384,8 +1397,11 @@ function WorkflowJobsPageContent() {
             </div>
           </form>
         </div>
+        </details>
 
         {inspectedOrder && (
+        <details className="mb-4 rounded-xl border border-gray-200 bg-white">
+          <summary className="cursor-pointer px-5 py-4 font-semibold">Technical details for {inspectedOrder.requestedOrderId}</summary>
           <div className="mb-6 rounded-2xl border border-gray-200 bg-white shadow-sm">
             <div className="border-b border-gray-200 px-5 py-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1400,8 +1416,7 @@ function WorkflowJobsPageContent() {
                     </span>
                   </div>
                   <p className="mt-2 text-sm text-gray-600">
-                    {inspectedOrder.jobs.length} related workflow job{inspectedOrder.jobs.length !== 1 ? 's' : ''} • last
-                    last activity {formatRelativeAge(inspectedOrder.latestJobUpdateAt)}
+                    {inspectedOrder.jobs.length} related workflow job{inspectedOrder.jobs.length !== 1 ? 's' : ''} • last activity {formatRelativeAge(inspectedOrder.latestJobUpdateAt)}
                   </p>
                 </div>
 
@@ -1635,8 +1650,11 @@ function WorkflowJobsPageContent() {
               </div>
             </div>
           </div>
+        </details>
         )}
 
+        <details className="mb-4 rounded-xl border border-gray-200 bg-white">
+          <summary className="cursor-pointer px-5 py-4 font-semibold">Job history</summary>
         <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="border-b border-gray-200 px-5 py-4">
             <h2 className="text-lg font-semibold text-gray-900">Repo job details</h2>
@@ -1768,6 +1786,7 @@ function WorkflowJobsPageContent() {
             </div>
           )}
         </div>
+        </details>
 
         <details className="mt-6 rounded-2xl border border-gray-200 bg-white px-5 py-4 text-sm text-gray-700">
           <summary className="cursor-pointer font-semibold text-gray-900">Specialized recovery tools</summary>

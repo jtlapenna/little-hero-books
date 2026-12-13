@@ -67,6 +67,7 @@ function ScopedGelatoStage({ order, onRefresh }: { order: Order; onRefresh: () =
     finally { inFlight.current = false; if (!controller.signal.aborted) setBusy(false); }
   }
   const tracking = order.gelatoTracking ?? [];
+  const notices = details?.notifications?.filter(n => !details.amazonTracking || !n.notification_type.startsWith('amazon-shipped:')) ?? [];
   return <section className="space-y-5 text-gray-900" aria-label="Gelato print status">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-lg font-semibold text-gray-900">Gelato print status</h2>
@@ -89,11 +90,30 @@ function ScopedGelatoStage({ order, onRefresh }: { order: Order; onRefresh: () =
     {order.isWorkflowTest && details?.submissionId && details.state === 'operator_review' && <WorkflowTestPrintReview key={`${order.orderId}:${details.submissionId}`} orderId={order.orderId} submissionId={details.submissionId} onRefresh={() => update('reload')} />}
     {order.isWorkflowTest && details?.submissionId && details.state === 'submitted' && !details.releaseAttempt?.attempted && details.orders.length === 1 && details.orders[0].orderType === 'draft' && <GelatoReleaseReview key={`${order.orderId}:${details.submissionId}`} orderId={order.orderId} submissionId={details.submissionId} onRefresh={() => update('refresh')} />}
     {details?.releaseAttempt?.attempted && <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{details.releaseAttempt.state === 'converted' ? 'Print release was confirmed. Refresh Gelato status to see the latest fulfillment progress.' : 'A print release is already recorded. Refresh Gelato status to confirm its outcome. Another release is blocked.'}</p>}
-    {order.gelatoOrderType === 'draft' && <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Gelato reports a draft. Review the latest provider and financial status before authorizing fulfillment.</p>}
+    {order.gelatoOrderType === 'draft' && !details?.releaseAttempt?.attempted && (
+      <div className="space-y-2 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
+        <h3 className="font-semibold">Draft held for review</h3>
+        {order.isWorkflowTest ? <p>Review the saved test draft before authorizing fulfillment.</p> : <>
+          <p>W4 prepared the book. Check the existing order in Gelato before approving payment and printing.</p>
+          {details?.reference && <p className="break-all">Order reference <strong className="select-all">{details.reference}</strong></p>}
+          <a className="inline-flex min-h-11 items-center font-semibold underline" href="https://dashboard.gelato.com/orders/list" target="_blank" rel="noopener noreferrer">Open Gelato Orders ↗</a>
+        </>}
+      </div>
+    )}
+    {details?.amazonTracking && <div className="space-y-1 text-sm">
+      <h3 className="font-semibold">Amazon shipment confirmation</h3>
+      {details.amazonTracking === 'off' && <p role="alert">Automatic tracking is off. Check Seller Central when the book ships.</p>}
+      {!details.notifications?.some(n => n.notification_type.startsWith('amazon-shipped:')) && details.amazonTracking === 'configured' &&
+        <p>{tracking.length ? 'Tracking received. Amazon confirmation is still pending.' : 'Waiting for Gelato to report shipment and tracking.'}</p>}
+      {details.notifications?.filter(n => n.notification_type.startsWith('amazon-shipped:')).map(n =>
+        <p key={n.id}>{n.delivery_state === 'delivered' ? 'Amazon accepted tracking.' :
+          ['held', 'ambiguous', 'failed'].includes(n.delivery_state) ? 'Check the shipment in Seller Central before retrying.' :
+          n.delivery_state === 'suppressed' ? 'Skipped after a status change.' : 'Awaiting confirmation from Amazon.'}</p>)}
+    </div>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     {message && <p role="status" className="text-sm text-gray-600">{message}</p>}
     {!details && !error && <p role="status" className="text-sm text-gray-600">Loading print details…</p>}
-    {details && details.state !== 'operator_review' && <GelatoObservationDetails details={details} />}
+    {details && details.state !== 'operator_review' && <details><summary className="cursor-pointer text-sm font-semibold">Status checks and costs</summary><GelatoObservationDetails details={details} /></details>}
     {details && details.orders.length === 0 && <p className="text-sm text-gray-600">{details.state === 'operator_review' ? 'Print preparation is held here for your review.' : details.state === 'not_submitted' ? 'No Gelato submission yet.' : 'Provider acceptance is not confirmed. Check the saved submission before creating another draft.'}</p>}
     {details?.orders.map((entry) => <div key={entry.id} className="rounded-lg border border-gray-200 p-4">
       <p className="text-sm font-medium text-gray-900">{gelatoStatusLabel(entry.status, entry.orderType, entry.actionReason)}</p>
@@ -103,8 +123,8 @@ function ScopedGelatoStage({ order, onRefresh }: { order: Order; onRefresh: () =
     {details && details.items.length > 1 && <div><h3 className="text-sm font-medium">Books in this submission</h3><ul className="mt-2 space-y-2 text-sm">
       {details.items.map((item) => <li key={item.orderId} className="flex flex-wrap justify-between gap-2">{item.active !== false ? <a className="break-all text-blue-700 underline" href={`/orders/${encodeURIComponent(item.orderId)}`}>{item.orderId}</a> : <span className="break-all">{item.orderId} (archived)</span>}<span>{item.actionReason && item.actionReason !== 'awaiting_draft_review' ? 'Needs review' : item.status === 'draft' ? 'Draft awaiting review' : item.status ?? 'Awaiting provider'}</span></li>)}
     </ul></div>}
-    {details?.notifications && details.notifications.length > 0 && <div><h3 className="text-sm font-medium">Customer notifications</h3><ul className="mt-2 space-y-2 text-sm">
-      {details.notifications.map((notification) => <li key={notification.id}>{notification.notification_type.startsWith('notification-review:') ? 'Notification review' : notification.notification_type.includes('shipped') ? 'Shipping notice' : 'Printing notice'}: {notification.delivery_state === 'delivered' ? 'Sent' : notification.delivery_state === 'suppressed' ? 'Skipped after status changed' : ['held', 'ambiguous'].includes(notification.delivery_state) ? 'Needs delivery review' : 'Not sent'}</li>)}
+    {notices.length > 0 && <div><h3 className="text-sm font-medium">Customer notifications</h3><ul className="mt-2 space-y-2 text-sm">
+      {notices.map((notification) => <li key={notification.id}>{notification.notification_type.startsWith('notification-review:') ? 'Notification review' : notification.notification_type.includes('shipped') ? 'Shipping notice' : 'Printing notice'}: {notification.delivery_state === 'delivered' ? 'Sent' : notification.delivery_state === 'suppressed' ? 'Skipped after status changed' : ['held', 'ambiguous'].includes(notification.delivery_state) ? 'Needs delivery review' : 'Not sent'}</li>)}
     </ul></div>}
     {tracking.length > 0 && <div><h3 className="text-sm font-medium">Packages for this book</h3><ul className="mt-2 space-y-2 text-sm">
       {tracking.map((parcel) => <li key={`${parcel.providerOrderId}:${parcel.packageId}`} className="break-all">{parcel.carrier} {parcel.trackingNumber} {/^https?:\/\//.test(parcel.trackingUrl) && <a className="ml-2 text-blue-700 underline" href={parcel.trackingUrl} target="_blank" rel="noopener noreferrer">Track package</a>}</li>)}

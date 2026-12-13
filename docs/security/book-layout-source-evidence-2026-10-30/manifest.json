@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "f07f23024a917cb0e180fd07ba9c97ab9a5b50e30baf7042f5121c590afab9a9",
+  "sourceSnapshotSha256": "f2c0e28a1e45c09158001fd8f5f5084da66ec18dad09a544f7dce55c2c5fdcec",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -1102,7 +1102,7 @@
     {
       "path": "back-end/src/app/admin/workflow-jobs/page.tsx",
       "kind": "source",
-      "sha256": "d11aaf62ea657840fe47a99efa1c2a211288d983431f37e6f0cad58457e6aac4"
+      "sha256": "376751210d31e8821f0a6cf7b50aa13557deb1f520a20da22e2e2dfa95c8f5dc"
     },
     {
       "path": "back-end/src/app/api/admin/amazon-orders/upload-csv/route.ts",
@@ -1112,7 +1112,7 @@
     {
       "path": "back-end/src/app/api/admin/gelato-print/route.ts",
       "kind": "source",
-      "sha256": "63bc4b01c11bc21fe2876de52fca1cace48e36d7db6c16828434f6ee90d71537"
+      "sha256": "9092ce741f3978673b9c7eb324de9d2cf95a739d7c20faab16e376db51255f53"
     },
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-2a/route.ts",
@@ -1347,7 +1347,7 @@
     {
       "path": "back-end/src/app/orders/[orderId]/page.tsx",
       "kind": "source",
-      "sha256": "e5699e3d853189ab9ced35cf2a0a7816edcdeb8986611eee1af15c67915567b6"
+      "sha256": "9dd1fd65c24d3df6a0781eae5ede2b7e207de71e34d707767985f0c7ff300174"
     },
     {
       "path": "back-end/src/components/assets/asset-grid.tsx",
@@ -1387,7 +1387,7 @@
     {
       "path": "back-end/src/components/stages/gelato-stage.tsx",
       "kind": "source",
-      "sha256": "c5916926841e1ee500e21abd20d8d82d0fae0088859fd917ba1f93ff518196ff"
+      "sha256": "b9bd959d09921c11accd4912bf4c78276478d34b573df11d849b2b22c7b98d09"
     },
     {
       "path": "back-end/src/components/stages/post-bria-stage.tsx",
@@ -1397,7 +1397,7 @@
     {
       "path": "back-end/src/components/stages/post-pdf-stage.tsx",
       "kind": "source",
-      "sha256": "95530c950c0c0f7bfa45d05c12bd8ec337ccc9ecdd24e953efa5d301d7d78864"
+      "sha256": "f7d4b766bb7bd48cd33fe3177b049ca3014d9d3d8348bd1336b9cef3933e543b"
     },
     {
       "path": "back-end/src/components/stages/workflow-test-print-review.tsx",
@@ -1437,7 +1437,7 @@
     {
       "path": "back-end/src/components/workflow/order-workflow-details.tsx",
       "kind": "source",
-      "sha256": "fe8ac6623aeda4fe8ab0380addcb478ba520a5ae35a0dc8490bc8a2118fc3081"
+      "sha256": "24612756f3a0f495eb5d87a28278b8516f5a4e3064c65bd40df27bcde65da229"
     },
     {
       "path": "back-end/src/components/workflow/w2a-recovery.tsx",
@@ -1447,7 +1447,7 @@
     {
       "path": "back-end/src/lib/access-boundary.ts",
       "kind": "source",
-      "sha256": "cff4ef8a044fdc548b9372d005dd57542b244aaff9e0a27e636ebeccf14c446a"
+      "sha256": "99114e8b48fadf621eb787654c3e64986765ca4321d06ac802bf07faefabde55"
     },
     {
       "path": "back-end/src/lib/admin-auth-policy.ts",
@@ -1587,7 +1587,7 @@
     {
       "path": "back-end/src/lib/books/gelato-admin-inspection.ts",
       "kind": "source",
-      "sha256": "2f0c864b497dfaf83cf15ad1134d79cec90607127cb2b44623c5df4a856a7d06"
+      "sha256": "7765b767bb63df26127b331ab603c100c13dc7b6752a1f706fc18d7a8e7b7459"
     },
     {
       "path": "back-end/src/lib/books/gelato-api-client.ts",

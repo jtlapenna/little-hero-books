@@ -1,0 +1,31 @@
+name: Gelato Amazon tracking
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: production-amazon-tracking
+  cancel-in-progress: false
+jobs:
+  tracking:
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check provider connections or sync tracking on schedule
+        env:
+          KEY: ${{ secrets.LHL_AMAZON_TRACKING_KEY }}
+          MODE: ${{ github.event_name == 'schedule' && vars.LHL_AMAZON_TRACKING_ACTIVE == 'true' && 'sync' || 'check' }}
+        run: |
+          set -eu
+          [[ "$KEY" =~ ^[a-f0-9]{64}$ ]]
+          status=$(curl --silent --show-error --max-time 65 --request POST \
+            -H "Authorization: Bearer $KEY" -H "X-Tracking-Mode: $MODE" \
+            --output "$RUNNER_TEMP/result" --write-out '%{http_code}' \
+            https://admin.littleherolabs.com/api/cron/amazon-tracking)
+          echo "Tracking $MODE returned HTTP $status"
+          jq '{checked,delivered,skipped,errors,review,checkOnly,issue}' "$RUNNER_TEMP/result"
+          [[ "$status" == 200 ]]
+          jq -e --arg mode "$MODE" '(.checkOnly == ($mode == "check")) and .errors == 0 and .review == 0' "$RUNNER_TEMP/result"

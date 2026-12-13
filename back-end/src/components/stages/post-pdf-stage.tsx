@@ -94,6 +94,7 @@ interface PostPdfStageProps {
   finalApprovalLoading?: boolean;
   onSendToPrint?: () => Promise<{ message?: string } | void> | { message?: string } | void;
   printActionDisabled?: boolean;
+  printQueued?: boolean;
   printActionPending?: boolean;
   onViewPrintStatus?: () => void;
   onOrderUpdate?: (updates: Partial<Order>) => void;
@@ -231,6 +232,7 @@ export function PostPdfStage({
   finalApprovalLoading,
   onSendToPrint,
   printActionDisabled = false,
+  printQueued = false,
   printActionPending = false,
   onOrderUpdate,
   onViewPrintStatus,
@@ -345,7 +347,8 @@ export function PostPdfStage({
   const printActionLabel = order.isWorkflowTest ? 'Prepare Print File' : order.printProvider === 'gelato'
     ? printBookCount > 1 ? `Create ${printBookCount} Held Gelato Drafts` : 'Create Held Gelato Draft'
     : printBookCount > 1 ? `Send ${printBookCount} Books to Print` : 'Send to Print';
-  const actionCardTitle = existingGelato ? 'Review Gelato Submission' : showPrintAction ? printActionLabel : notificationSuppressed ? 'Create Test Preview' : 'Send for Customer Approval';
+  const preparingGelato = isGelatoBook && printQueued && !order.isWorkflowTest && !existingGelato;
+  const actionCardTitle = existingGelato ? 'Review Gelato Submission' : preparingGelato ? 'Preparing a Gelato draft' : showPrintAction ? printActionLabel : notificationSuppressed ? 'Create Test Preview' : 'Send for Customer Approval';
   const reviewPageContext = resolveReviewPageContext({
     bookId: order.bookContext?.bookId ?? order.project ?? null,
     formatId: order.bookContext?.formatId ?? null,
@@ -2044,7 +2047,8 @@ export function PostPdfStage({
           <div className="min-w-0 flex-1">
             <h4 className="text-lg font-medium text-gray-900">{actionCardTitle}</h4>
             <p className="text-sm text-gray-600 mt-1">
-              {existingGelato ? 'This book has a saved Gelato submission. Check its status before taking further action.' : showPrintAction
+              {existingGelato ? (order.gelatoOrderType === 'draft' ? 'W4 created a held draft. Open Print Status to find it in Gelato and review it before printing.' : 'This book has a saved Gelato submission. Check its status before taking further action.') : preparingGelato
+                ? (order.executionStatus === 'processing' ? 'W4 is preparing the print file. Printing will wait for your review in Gelato.' : 'W4 is queued. The workflow router starts print preparation. No second submission is needed.') : showPrintAction
                 ? (order.isWorkflowTest ? 'The customer approved the preview. Prepare the print PDF and quote; submission stays held for your separate review.' : order?.printProvider === 'gelato' ? `The customer approved the preview. Create ${printBookCount > 1 ? `${printBookCount} held drafts` : 'a held draft'} for review before printing.` : `The customer approved the preview. Queue ${printBookCount > 1 ? `all ${printBookCount} books` : 'this order'} for print production.`)
                 : isApproved && notificationWasSent
                 ? 'Customer preview was sent. Wait for customer approval before printing.'
@@ -2074,7 +2078,7 @@ export function PostPdfStage({
           </div>
           
           <div className="flex flex-wrap gap-3 sm:ml-8 sm:shrink-0">
-            {existingGelato ? (onViewPrintStatus ? <button onClick={onViewPrintStatus} className="w-full rounded-md bg-blue-600 px-4 py-2 text-white sm:w-auto">View Print Status</button> : null) : isApproved ? (
+            {preparingGelato ? null : existingGelato ? (onViewPrintStatus ? <button onClick={onViewPrintStatus} className="w-full rounded-md bg-blue-600 px-4 py-2 text-white sm:w-auto">View Print Status</button> : null) : isApproved ? (
               showPrintAction ? (
                 <button
                   onClick={handleSendToPrintClick}
