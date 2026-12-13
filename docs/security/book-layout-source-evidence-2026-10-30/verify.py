@@ -13,6 +13,9 @@ OWN = 'docs/security/book-layout-source-evidence-2026-10-30'
 PARENT = 'docs/security/lhl-cron-source-evidence-2026-10-23'
 EFFECTS = ['canInstall', 'canExecute', 'liveAcceptanceRenewed', 'suiteExecutionRenewed']
 ADDED = {
+    'back-end/src/app/api/internal/workflow-jobs/report-failure/route.ts',
+    'back-end/src/lib/workflow-failure-observer.ts',
+    'scripts/w15-failure-routing.cjs',
     'back-end/src/app/api/auth/sign-in/route.ts',
     'docs/admin-password-sign-in.md',
     'back-end/src/components/assets/asset-grid.tsx',
@@ -377,7 +380,7 @@ def verify(root=ROOT, evidence=EVIDENCE, source=False):
     inherited = {item['path']: item for item in parent['files'] if item['kind'] == 'source'}
     sources = [item for item in rows if item['kind'] == 'source']
     current = {item['path']: item for item in sources}
-    assert len(inherited) == 147 and len(current) == 420, 'Unexpected source count'
+    assert len(inherited) == 147 and len(current) == 423, 'Unexpected source count'
     assert set(current) == set(inherited) | ADDED and not set(inherited) & ADDED, 'Lost or unexpected source coverage'
     assert manifest['addedSourcePaths'] == sorted(ADDED) and manifest['reboundSourcePaths'] == sorted(REBOUND), 'Source change ledger differs'
     for path, item in inherited.items():

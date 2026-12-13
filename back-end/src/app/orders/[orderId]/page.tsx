@@ -877,6 +877,7 @@ function OrderDetail() {
     !(order.isWorkflowTest && !order.printPreparationRequested && order.nextWorkflow === '4') &&
     (order.executionStatus === 'ready_for_processing' || order.status === 'queued_for_processing');
   const assemblyActive = order.currentWorkflow === '3' && order.executionStatus === 'processing';
+  const stoppedWorkflow = order.errorType === 'w3_stopped_pending' || order.errorType === 'w2b_stopped_pending';
   const assemblyFailed = order.errorType === 'w3_assembly_failed' && order.executionStatus === 'error_requires_manual_review';
   const canShowRecoveryReset = enableResetButton && !assemblyFailed && !assemblyActive && !order.errorType?.startsWith('w2a_') && (
     order.executionStatus === 'error' ||
@@ -1461,15 +1462,16 @@ function OrderDetail() {
             errorType={order.errorType} retryCount={order.retryCount} workflowStep={order.workflowStep}
             currentWorkflow={order.currentWorkflow} />
         )}
-        {(assemblyFailed || order.errorType?.startsWith('w2a_') || isWorkflowProcessing || isWorkflowQueued) && (
+        {(stoppedWorkflow || assemblyFailed || order.errorType?.startsWith('w2a_') || isWorkflowProcessing || isWorkflowQueued) && (
           <section className="admin-status-card mb-4 rounded-xl border p-4 sm:p-5"
-            aria-label="Workflow status" data-attention={assemblyFailed || order.errorType?.startsWith('w2a_') || false}>
+            aria-label="Workflow status" data-attention={stoppedWorkflow || assemblyFailed || order.errorType?.startsWith('w2a_') || false}>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <h2 className="text-xl font-semibold">{assemblyFailed ? 'Book assembly stopped' :
+                <h2 className="text-xl font-semibold">{stoppedWorkflow ? (assemblyActive ? 'Book assembly stopped' : 'Background removal stopped') :
+                  assemblyFailed ? 'Book assembly stopped' :
                   order.errorType?.startsWith('w2a_') ? 'Character generation needs attention' :
                   isWorkflowProcessing ? humanizeWorkflowStage(order.currentWorkflow || order.nextWorkflow) + ' in progress' : 'Waiting for workflow router'}</h2>
-                <p className="mt-1 text-sm text-gray-700 [overflow-wrap:anywhere]">{assemblyFailed || order.errorType?.startsWith('w2a_')
+                <p className="mt-1 text-sm text-gray-700 [overflow-wrap:anywhere]">{stoppedWorkflow || assemblyFailed || order.errorType?.startsWith('w2a_')
                   ? order.errorMessage || (assemblyFailed ? 'The last run stopped before finishing the book.' : 'Check the saved run before resuming.')
                   : isWorkflowProcessing ? 'Elapsed time ' + formatElapsedSince(order.startedAt) : 'Next step is ' + humanizeWorkflowStage(order.nextWorkflow) + '.'}</p>
                 {(assemblyFailed || canCheckAssembly) && <p className="mt-1 text-sm font-semibold">Assembly retry reuses the completed images.</p>}

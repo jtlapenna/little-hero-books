@@ -1,4 +1,5 @@
 import strictAssert from 'node:assert/strict';
+import { observeWorkflowFailure } from '../src/lib/workflow-failure-observer';
 import { reconcileStoppedW3Claim } from '../src/lib/w3-claim-recovery';
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -1015,6 +1016,7 @@ async function main(): Promise<void> {
   strictAssert.match(JSON.stringify(w3Workflow.connections?.['W3 Has Pose Tasks?']), /Process W3 Poses Sequentially.*Extract Manifest URL/);
   strictAssert.match(JSON.stringify(w3Workflow.connections?.['Process W3 Poses Sequentially']), /Extract Manifest URL.*Normalize One W3 Pose/);
   strictAssert.match(JSON.stringify(w3Workflow.connections?.['Normalize One W3 Pose']), /Process W3 Poses Sequentially/);
+  strictAssert.equal(getNode(w3Workflow, 'Prepare W3 Pose Tasks').parameters?.language, 'javaScript');
   const fanOut = new Function('$input', getCode(w3Workflow, 'Prepare W3 Pose Tasks'));
   const collect = new Function('$input', '$', w3ExtractAssemblyInputCode);
   const assembly = {success:true, workflowJobId:12, workflowAttemptId:34, poseScaleTasks:[{poseNumber:1},{poseNumber:2}]};
@@ -1085,6 +1087,66 @@ async function main(): Promise<void> {
   strictAssert.equal(await reconcileStoppedW3Claim(row,{
     ...ports, now:() => Date.parse(entry.stoppedAt) + 1000,
   }),false);
+  const transient = {...execution, data:{resultData:{...execution.data.resultData,
+    lastNodeExecuted:'Normalize One W3 Pose', error:{httpCode:'503', message:'private provider data'}}}};
+  const eligible = {...row, next_workflow:'3', customer_approval_status:'not_requested', has_flags:false, retry_count:0};
+  const patches: Record<string,unknown>[] = [];
+  const testPorts = {...ports, read:async()=>transient,
+    update:async (_target:unknown, patch:Record<string,unknown>) => {patches.push(patch);return true;}};
+  const recovery = {executionId:entry.id,allowRetry:true};
+  strictAssert.equal(await reconcileStoppedW3Claim(eligible,testPorts,{...recovery,executionId:'99'}),false);
+  strictAssert.equal(await reconcileStoppedW3Claim(eligible,testPorts,recovery),true);
+  strictAssert.equal(patches[0].execution_status,'ready_for_processing');
+  strictAssert.equal(patches[0].retry_count,1);
+  for (const held of [{...eligible,retry_count:1},{...eligible,has_flags:true},
+    {...eligible,customer_approval_status:'approved'}]) {
+    strictAssert.equal(await reconcileStoppedW3Claim(held,testPorts,recovery),true);
+    strictAssert.equal(patches.at(-1)?.execution_status,'error_requires_manual_review');
+  }
+  const parameter = {...execution, data:{resultData:{...execution.data.resultData,
+    lastNodeExecuted:'Prepare W3 Pose Tasks', error:{message:'Could not get parameter'}}}};
+  strictAssert.equal(await reconcileStoppedW3Claim(eligible,{...testPorts, read:async()=>parameter},recovery),true);
+  strictAssert.match(String(patches.at(-1)?.error_message), /required node parameter at Prepare W3 Pose Tasks/);
+  strictAssert.equal(patches.at(-1)?.execution_status,'error_requires_manual_review');
+  const late = {...transient, data:{resultData:{...transient.data.resultData,runData:{
+    ...transient.data.resultData.runData, 'Submit render':[{}]}}}};
+  strictAssert.equal(await reconcileStoppedW3Claim(eligible,{...testPorts, read:async()=>late},recovery),true);
+  strictAssert.equal(patches.at(-1)?.execution_status,'error_requires_manual_review');
+  strictAssert.doesNotMatch(JSON.stringify(patches), /private provider data/);
+  let alertCount = 0;
+  const observer = {...testPorts, order: async () => eligible, w2a:async()=>{throw Error('unexpected W2A');},
+    alert:async()=>{alertCount++;return {} as never;},
+    reconcile:async (target:Record<string,unknown>, _unused:unknown, options?:typeof recovery) =>
+      reconcileStoppedW3Claim(target,testPorts,options)};
+  strictAssert.equal((await observeWorkflowFailure('88','report',observer)).action,'wait');
+  strictAssert.equal(patches.at(-1)?.error_type,'w3_stopped_pending');
+  strictAssert.equal((await observeWorkflowFailure('88','recover',observer)).action,'reconciled');
+  strictAssert.equal(patches.at(-1)?.retry_count,1);
+  const beforeDuplicate = patches.length;
+  strictAssert.equal((await observeWorkflowFailure('88','recover',{...observer,
+    order:async()=>({...eligible,...patches.at(-1)})})).action,'stale');
+  strictAssert.equal(patches.length,beforeDuplicate);
+  await strictAssert.rejects(observeWorkflowFailure('88','report',{...observer,
+    read:async()=>({...transient,status:'running'})}));
+  strictAssert.equal((await observeWorkflowFailure('88','report',{...observer,
+    read:async()=>({...transient,workflowId:'8ZqgZ7ksY0Fj8Acx'})})).action,'alerted');
+  strictAssert.equal(alertCount,1);
+  strictAssert.equal(patches.length,beforeDuplicate);
+
+  const {configure, monitorId, parents} = require('../../scripts/w15-failure-routing.cjs');
+  const monitor = {id: monitorId,settings:{},nodes:[] as WorkflowNode[],connections:{}};
+  configure(monitor,{id:'test'});
+  const firstVersion = JSON.stringify(monitor);
+  configure(monitor,{id:'test'});
+  strictAssert.equal(JSON.stringify(monitor),firstVersion);
+  strictAssert.equal(monitor.nodes[0].type,'n8n-nodes-base.errorTrigger');
+  strictAssert.equal(monitor.nodes[3].parameters?.amount,6);
+  for (const id of parents) {
+    const workflow = {id,settings:{errorWorkflow:''}};
+    configure(workflow);
+    strictAssert.equal(workflow.settings.errorWorkflow,monitorId);
+  }
+
   const uncertainPublication = {...execution, data:{resultData:{...execution.data.resultData,
     runData:{...execution.data.resultData.runData, 'Complete Workflow Job (3)':[{}]}}}};
   strictAssert.equal(await reconcileStoppedW3Claim(row,{
