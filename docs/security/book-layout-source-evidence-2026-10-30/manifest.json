@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "f2c0e28a1e45c09158001fd8f5f5084da66ec18dad09a544f7dce55c2c5fdcec",
+  "sourceSnapshotSha256": "20508a8e50d24230acca713afa26ed78990e6f6330a6acd2b77f03c9da2238c2",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -1027,7 +1027,7 @@
     {
       "path": "back-end/scripts/test-w2a-base-input.ts",
       "kind": "source",
-      "sha256": "83845a315f252c28b347ced30aa1eb72ae7b81c115f79ebfbc648c77e6c188fa"
+      "sha256": "08ed3375f22c1d28f5e8893b9ce0faede51fa07085e2d8919eb5f7c9424c00da"
     },
     {
       "path": "back-end/scripts/test-w2a-failure-recovery.ts",
@@ -1797,7 +1797,7 @@
     {
       "path": "back-end/src/lib/books/w2a-base-input.ts",
       "kind": "source",
-      "sha256": "06b5978c103bcaadffbd43fdb761786f33867ee869d2ae61fceae4467282f3dc"
+      "sha256": "5e0458e10098d1631da4283d081c44fe425802a04062ffb0d6f9e67d03988195"
     },
     {
       "path": "back-end/src/lib/books/w2a-bootstrap-retry.ts",
