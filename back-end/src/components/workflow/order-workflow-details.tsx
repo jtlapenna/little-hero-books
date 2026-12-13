@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { formatDate } from '@/lib/utils';
 
 type RecentJob = {
@@ -69,8 +68,6 @@ function RecentRuns({ orderId }: { orderId: string }) {
             </li>
           ))}
         </ol>}
-      <Link className="mt-2 inline-flex min-h-11 items-center font-semibold text-[var(--admin-accent)] hover:underline"
-        href={'/admin/workflow-jobs?orderId=' + encodeURIComponent(orderId)}>Open filtered Operations</Link>
     </div>
   );
 }

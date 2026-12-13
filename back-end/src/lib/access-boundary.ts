@@ -10,7 +10,7 @@ const publicStatic = new Set(['/favicon.ico', '/window.svg', '/globe.svg', '/nex
 const cronMethods = new Map([
   ['/api/cron/amazon-orders', ['GET']], ['/api/cron/book-config-integrity', ['GET']],
   ['/api/cron/health-monitor', ['GET']], ['/api/cron/router', ['GET']],
-  ['/api/cron/gelato-status', ['POST']],
+  ['/api/cron/gelato-status', ['POST']], ['/api/cron/amazon-tracking', ['POST']],
 ]);
 const publicMethods = new Map([
   ['/api/auth/request-code', ['POST']], ['/api/auth/verify-code', ['POST']], ['/api/auth/sign-in', ['POST']], ['/api/auth/sign-out', ['POST']],
@@ -53,7 +53,7 @@ export async function authorizeBackendBoundary(request: Request): Promise<Respon
   const policy = boundaryPolicy(url.pathname, request.method);
   if (policy === 'static' || policy === 'public-route') return null;
   if (policy === 'cron') {
-    const expected = (process.env.CRON_SECRET ?? '').trim();
+    const expected = ((url.pathname === '/api/cron/amazon-tracking' ? process.env.LHL_AMAZON_TRACKING_KEY : process.env.CRON_SECRET) ?? '').trim();
     const header = request.headers.get('authorization');
     const provided = header?.match(/^Bearer (.+)$/i)?.[1].trim();
     return expected && provided && provided === expected ? null : denied();

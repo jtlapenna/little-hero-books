@@ -1650,6 +1650,7 @@ function OrderDetail() {
                       approvalRefreshRequired={approvalRefreshRequired === params.orderId}
                       onSendToPrint={() => handleSendToPrint('post-pdf-stage')}
                       printActionDisabled={printActionDisabled}
+                      printQueued={isPrintWorkflowQueued(order)}
                       printActionPending={printActionPending}
                       onViewPrintStatus={() => chooseStage('lulu' as unknown as ReviewStage)}
                     />
@@ -1672,7 +1673,7 @@ function OrderDetail() {
                 ) : (
                   <>
                     <Printer className="h-4 w-4 mr-2" />
-                    {order.printProvider === 'gelato' ? order.printSubmissionId || order.gelatoOrderId ? 'View Print Status' : order.isWorkflowTest ? 'Prepare Print File' : 'Create Gelato Draft' : 'Send to Print'}
+                    {order.printProvider === 'gelato' ? order.printSubmissionId || order.gelatoOrderId ? 'View Print Status' : isPrintWorkflowQueued(order) ? 'Print preparation queued' : order.isWorkflowTest ? 'Prepare Print File' : 'Create Gelato Draft' : 'Send to Print'}
                   </>
                 )}
               </button>

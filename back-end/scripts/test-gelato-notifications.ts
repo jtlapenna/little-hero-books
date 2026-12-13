@@ -20,6 +20,21 @@ async function main() {
   process.env.AMZ_APP_PROD_REFRESH_TOKEN = 'synthetic-refresh'; process.env.AMZ_SELLER_ID = 'synthetic-seller';
   process.env.AWS_ACCESS_KEY_ID = 'synthetic-access'; process.env.AWS_SECRET_ACCESS_KEY = 'synthetic-signing';
   const { gelatoNotificationRuntime } = await import('../src/lib/books/gelato-notification-runtime');
+  const { syncAmazonBook, trackingConfigured } = await import('../src/lib/books/amazon-tracking');
+  const { POST } = await import('../src/app/api/cron/amazon-tracking/route');
+  const { authorizeBackendBoundary } = await import('../src/lib/access-boundary');
+  const url = 'https://admin.littleherolabs.com/api/cron/amazon-tracking';
+  process.env.LHL_AMAZON_TRACKING_KEY = 'a'.repeat(64);
+  process.env.CRON_SECRET = 'b'.repeat(64);
+  const request = (key: string) => new Request(url, { method: 'POST', headers: {authorization:'Bearer ' + key} });
+  assert.equal((await POST(request(process.env.CRON_SECRET))).status, 401);
+  assert.equal((await authorizeBackendBoundary(request(process.env.CRON_SECRET)))?.status, 401);
+  assert.equal(await authorizeBackendBoundary(request(process.env.LHL_AMAZON_TRACKING_KEY)), null);
+  assert.equal((await POST(request(process.env.LHL_AMAZON_TRACKING_KEY))).status, 400);
+  process.env.AMAZON_SANDBOX_MODE = 'true';
+  assert.equal(trackingConfigured(), false);
+  process.env.AMAZON_SANDBOX_MODE = 'false';
+  assert.equal(trackingConfigured(), true);
   const originalFetch = globalThis.fetch;
   try {
     for (const scenario of ['amazon', 'amazon-root', 'amazon-duplicate', 'd2c'] as const) {
@@ -125,6 +140,9 @@ async function main() {
       const keys: string[] = [];
       globalThis.fetch = async (input, init) => {
         const url = new URL(String(input));
+        if (url.hostname === 'db.example.test' && url.pathname === '/rest/v1/orders') {
+          return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+        }
         if (url.hostname === 'api.amazon.com') return new Response(JSON.stringify({ access_token: 'synthetic-token', expires_in: 3600 }), { status: 200 });
         assert.ok(['api.resend.com', 'sellingpartnerapi-na.amazon.com'].includes(url.hostname), 'only synthetic delivery hosts allowed');
         wireBodies.push(String(init?.body)); keys.push(new Headers(init?.headers).get('Idempotency-Key') ?? 'amazon-package-reference');
@@ -141,6 +159,30 @@ async function main() {
         assert.deepEqual(body.packageDetail.orderItems.map((item: { quantity: number }) => item.quantity), [1, 2]);
       } else assert.deepEqual(keys, ['gelato-stable-key', 'gelato-stable-key']);
       const draft = { ...shipped, orderType: 'draft' as const, fulfillmentStatus: 'draft', updatedAt: '2026-10-11T14:00:00Z', items: shipped.items.map((item) => ({ ...item, fulfillmentStatus: 'draft' })) };
+      if (scenario === 'amazon') {
+        const candidate = { id: identity.submissionId, root_order_id: root };
+        const signal = new AbortController().signal;
+        const deps = {
+          lifecycle: { store, get: async () => shipped, loadOrder: dependencies.loadOrder },
+          delivery,
+          notices: async () => [
+            { id: '1', notification_type: 'd2c-printing', delivery_state: 'pending' },
+            { id: '2', notification_type: intent.type, delivery_state: 'delivered' },
+            { id: '3', notification_type: intent.type, delivery_state: 'pending' },
+          ],
+        };
+        const count = wireBodies.length;
+        const check = await syncAmazonBook(candidate, true, signal, { ...deps, lifecycle: { ...deps.lifecycle,
+          store: { ...store, transition: async () => { throw Error('check wrote data'); } } } });
+        assert.equal(check.delivered, 0); assert.equal(wireBodies.length, count);
+        await assert.rejects(syncAmazonBook({ ...candidate, root_order_id: '222-3333333-4444444' }, false, signal, deps));
+        const held = await syncAmazonBook(candidate, false, signal, { ...deps,
+          notices: async () => [{ id: '4', notification_type: intent.type, delivery_state: 'ambiguous' }] });
+        assert.equal(held.review, true); assert.equal(wireBodies.length, count);
+        const synced = await syncAmazonBook(candidate, false, signal, deps);
+        assert.equal(synced.delivered, 1); assert.equal(wireBodies.length, count + 1);
+        assert.equal(wireBodies.at(-1), wireBodies[0]);
+      }
       context.providerOrders[0].order_type = 'draft'; context.providerOrders[0].status = 'draft'; context.members.forEach((member) => { member.status = 'draft'; });
       await refreshGelatoSubmission(identity.submissionId, { store, get: async () => draft, loadOrder: dependencies.loadOrder });
       assert.equal(intents.length, 0, 'held drafts never produce production messages');

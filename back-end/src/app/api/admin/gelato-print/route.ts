@@ -3,6 +3,7 @@ import { canCancelGelatoOrder } from '@/lib/books/gelato-status';
 import { gelatoLifecycleRuntime } from '@/lib/books/gelato-lifecycle-runtime';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { trackingConfigured, trackingLaunch } from '@/lib/books/amazon-tracking';
 import { requireAdminAuth } from '@/lib/admin-auth';
 import { getOrderFromSupabase, supabase } from '@/lib/supabase-client';
 import { gelatoSubmissionStore } from '@/lib/books/gelato-submission-store';
@@ -44,7 +45,11 @@ async function inspect(orderId: string) {
     lastSuccessfulCheckAt: job?.last_success_at ?? null, nextAttemptAt: job?.next_attempt_at ?? null,
     lastResult: job?.last_result ?? null, lastErrorClass: job?.last_error_class ?? null, monitoringComplete,
     stale: enabled && !monitoringComplete && (!checked || Date.now() - Date.parse(checked) > Math.max(600_000, Number(interval) * 2000)) };
-  return { orderId, submissionId: context.submission.id, notifications: notifications ?? [], state: context.submission.request_state,
+  const amazon = /^\d{3}-\d{7}-\d{7}$/.test(context.submission.root_order_id) && !adminWorkflowTestAdmission(order);
+  const eligible = Date.parse(context.submission.send_started_at ?? '') >= Date.parse(trackingLaunch);
+  return { orderId, submissionId: context.submission.id, reference: context.submission.order_reference_id,
+    amazonTracking: amazon ? (eligible && trackingConfigured() ? 'configured' : 'off') : undefined,
+    notifications: notifications ?? [], state: context.submission.request_state,
     canRefresh: context.submission.request_state === 'submitted',
     canCancel: process.env.GELATO_CANCEL_ENABLED === 'true' && context.submission.request_state === 'submitted' && context.providerOrders.length > 0 &&
       context.providerOrders.every((entry) => !entry.action_reason && canCancelGelatoOrder(entry.order_type ?? '', [entry.status, ...(entry.progress_status ? [entry.progress_status] : [])])) &&
