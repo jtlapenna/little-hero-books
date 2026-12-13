@@ -355,6 +355,9 @@ function buildBasePromptContract(input: {
   hairStyleCanonical: string | null;
   hairPromptBlock: string;
 }): { systemInstructionText: string; userPromptText: string; generationConfig: JsonRecord } {
+  const footwear = input.bookId === 'book-finding-our-inner-voice'
+    ? 'Both feet MUST wear matching light blue low-top sneakers with white toe caps and white soles, as in IMAGE A. Show both shoes completely, including the soles’ edges. No bare feet, exposed toes, socks alone, sandals or boots. Keep the shoe colors independent of the outfit color.'
+    : null;
   const faceStyle = input.bookId === 'book-finding-our-inner-voice'
     ? 'FACE DESIGN: Copy IMAGE A’s rounded skull, cheek-to-jaw outline, and childlike head-to-body proportions. Draw a small filled triangular nose, as in the original book. Do not replace it with a curved line, dot, or realistic nose. Use the hair guide only for hair.'
     : null;
@@ -404,6 +407,7 @@ function buildBasePromptContract(input: {
     'SUBJECT LIMIT: render exactly one child in frame.',
     'FRAMING: show the full body from head to feet with comfortable margin inside the frame.',
     clothingLock,
+    footwear,
     `SKIN-TONE LOCK: ${input.skinColorLock}`,
     [
       'HAIRSTYLE LOCK:',
@@ -441,6 +445,7 @@ function buildBasePromptContract(input: {
       : null,
     `CRITICAL: ${input.skinColorLock}`,
     'CRITICAL: Show the full body from head to feet.',
+    footwear,
     EYEBROW_SYSTEM_INSTRUCTION,
     faceStyle,
     noBlush,

@@ -137,6 +137,27 @@ async function main(): Promise<void> {
     assert(/small filled triangular nose/.test(prompt), 'Inner Voice base must specify the original nose design');
     assert(/rounded skull, cheek-to-jaw outline/.test(prompt), 'Inner Voice base must specify the original head design');
   }
+  const dress = await buildW2ABaseInput(
+    {
+      orderId: 'FIXTURE-INNER-VOICE-DRESS',
+      bookId: 'book-finding-our-inner-voice',
+      characterHash: 'fixturedresshash01',
+      characterSpecs: {
+        childName: 'Nova', hairStyle: 'side part', hairColor: 'light brown',
+        skinTone: 'light', pronouns: 'she/her', favoriteColor: 'pink',
+      },
+    },
+    { loadConfig },
+  );
+  assert(dress.baseRefS3Key.endsWith('--dress.png'), 'Exercise the dress reference');
+  assert(innerVoice.userPromptText.includes('T-SHIRT & SHORTS'), 'Exercise the shorts reference');
+  for (const base of [dress, innerVoice]) {
+    for (const prompt of [base.userPromptText, base.systemInstructionText]) {
+      assert(prompt.includes('Both feet MUST wear matching light blue low-top sneakers with white toe caps and white soles, as in IMAGE A'), 'Require the reference sneakers for both outfits');
+      assert(prompt.includes('Show both shoes completely') && prompt.includes('No bare feet'), 'Reject cropped or missing shoes');
+    }
+  }
+  assert(!bookTwoBuilt.userPromptText.includes('low-top sneakers'), 'Other books keep their own footwear');
   assert(!bookTwoBuilt.userPromptText.includes('small filled triangular nose'), 'Other books keep their own face design');
 
   const routeResponse = await buildW2ABaseInputResponse(
