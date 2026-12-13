@@ -25,6 +25,39 @@ assert.equal(buildGelatoLifecycleResults(context, [{ ...shipped, updatedAt: '202
 assert.equal(buildGelatoLifecycleResults(context, [{ ...shipped, updatedAt: before.updatedAt }])[0].actionReason, 'conflicting_provider_snapshot');
 assert.equal(buildGelatoLifecycleResults(context, [{ ...shipped, fulfillmentStatus: 'unexpected' }])[0].actionReason, 'unknown_provider_status');
 assert.equal(buildGelatoLifecycleResults(context, [before])[0].actionReason, null);
+// A label on a printing order is not evidence that the package shipped.
+const printing = { ...before, shipment: { shipmentMethodUid: 'usps_ground_advantage', packages: [] } };
+const printingContext = { ...context, providerOrders: [{ ...context.providerOrders[0], snapshot: printing,
+  snapshot_digest: gelatoSnapshotDigest(printing), action_reason: 'conflicting_provider_snapshot' }] };
+const label = { id: 'label-1', orderItemIds: [item.id], trackingCode: '9400000000000000000001',
+  trackingUrl: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400000000000000000001' };
+const labeled = { ...printing, shipment: { ...printing.shipment, packages: [label] } };
+const acceptedLabel = buildGelatoLifecycleResults(printingContext, [labeled])[0];
+assert.equal(acceptedLabel.accepted, true);
+assert.equal(acceptedLabel.actionReason, null);
+assert.equal(acceptedLabel.status, 'in_production');
+assert.equal(acceptedLabel.items[0].status, 'in_production');
+assert.equal(acceptedLabel.items[0].tracking?.[0].trackingNumber, label.trackingCode);
+const savedLabel = { ...context, providerOrders: [{ ...context.providerOrders[0], snapshot: labeled,
+  snapshot_digest: gelatoSnapshotDigest(labeled) }] };
+assert.equal(buildGelatoLifecycleResults(savedLabel, [labeled])[0].actionReason, null);
+assert.equal(buildGelatoLifecycleResults(savedLabel, [printing])[0].actionReason, 'conflicting_provider_snapshot');
+const relabeled = { ...label, trackingCode: '9400000000000000000002',
+  trackingUrl: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400000000000000000002' };
+assert.equal(buildGelatoLifecycleResults(savedLabel, [{ ...labeled, shipment: { ...printing.shipment,
+  packages: [relabeled] } }])[0].actionReason, 'conflicting_provider_snapshot');
+for (const changed of [
+  { ...labeled, shippingAddress: { ...shippingAddress, city: 'Other' } },
+  { ...labeled, items: [{ ...item, quantity: 2 }] },
+  { ...labeled, fulfillmentStatus: 'shipped' },
+  { ...labeled, shipment: { ...labeled.shipment, shipmentMethodUid: 'usps_priority_mail' } },
+  ...[[{ ...label, trackingCode: '' }], [{ ...label, trackingUrl: relabeled.trackingUrl }],
+    [{ ...label, trackingUrl: label.trackingUrl.replace('tools.usps.com','usps.com.example.org') }],
+    [{ ...label, orderItemIds: ['unknown'] }], [{ ...label, orderItemIds: [] }],
+    [label, { ...relabeled, id: 'label-2' }]].map(packages => ({ ...labeled, shipment: { ...printing.shipment, packages } })),
+]) {
+  assert.equal(buildGelatoLifecycleResults(printingContext, [changed])[0].actionReason, 'conflicting_provider_snapshot');
+}
 const duplicatePackages = { ...shipped, shipment: { ...shipped.shipment!, packages: [...shipped.shipment!.packages, { ...shipped.shipment!.packages[0], id: 'parcel-2' }] } };
 assert.equal(gelatoPackagesForItem(duplicatePackages, item.id, 2).reason, 'package_quantity_allocation_unknown');
 assert.equal(gelatoTransitionReason('delivered', 'in_transit', 'order', 'order'), 'terminal_status_conflict');

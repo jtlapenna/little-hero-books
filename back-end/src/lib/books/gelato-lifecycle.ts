@@ -47,6 +47,45 @@ function unchangedTimeDraftConversion(previous: GelatoSubmissionContext['provide
   return prior.success && prior.data.orderType === 'draft' && prior.data.fulfillmentStatus === 'draft' &&
     canonical(fulfillmentSnapshot(prior.data)) === canonical(fulfillmentSnapshot({ ...order, orderType: 'draft', fulfillmentStatus: 'draft' }));
 }
+// Gelato can assign a label during production without advancing updatedAt.
+// Only allow additional, unambiguous packages. All prior package data and
+// every other fulfillment field must still agree after file verification.
+function trackingAddedAtSameTime(previous: GelatoSubmissionContext['providerOrders'][number], order: GelatoProviderOrder): boolean {
+  const prior = GelatoProviderOrderSchema.parse(previous.snapshot);
+  const shipment = order.shipment;
+  if (previous.order_type !== 'order' || order.orderType !== 'order' ||
+      previous.status !== order.fulfillmentStatus || !['in_production', 'printed'].includes(order.fulfillmentStatus) ||
+      !prior.shipment || !shipment || shipment.packages.length <= prior.shipment.packages.length) return false;
+  const unchanged = { ...order, shipment: { ...shipment, packages: prior.shipment.packages } };
+  if (canonical(fulfillmentSnapshot(prior)) !== canonical(fulfillmentSnapshot(unchanged))) return false;
+
+  const method = shipment.shipmentMethodUid ?? '';
+  const domain = method.startsWith('usps_') ? 'usps.com' : method.startsWith('ups_') ? 'ups.com' : null;
+  if (!domain) return false;
+  const priorPackages = new Map(prior.shipment.packages.map(parcel => [parcel.id, canonical(parcel)]));
+  if (priorPackages.size !== prior.shipment.packages.length) return false;
+  const knownItems = new Set(order.items.map(item => item.id));
+  const packageIds = new Set<string>(), trackingCodes = new Set<string>();
+  for (const parcel of shipment.packages) {
+    const { id, trackingCode, trackingUrl, orderItemIds } = parcel;
+    if (!orderItemIds.length || orderItemIds.some(itemId => !knownItems.delete(itemId)) ||
+        packageIds.has(id) || trackingCodes.has(trackingCode) || !/^[a-zA-Z0-9-]{6,60}$/.test(trackingCode)) return false;
+    packageIds.add(id);
+    trackingCodes.add(trackingCode);
+    if (priorPackages.has(id)) {
+      if (priorPackages.get(id) !== canonical(parcel)) return false;
+      priorPackages.delete(id);
+      continue;
+    }
+    let url: URL;
+    try { url = new URL(trackingUrl); } catch { return false; }
+    if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+        !(url.hostname === domain || url.hostname.endsWith('.' + domain)) ||
+        ![...url.searchParams.values(), ...url.pathname.split('/')].includes(trackingCode)) return false;
+  }
+  return priorPackages.size === 0;
+}
+
 export function buildGelatoLifecycleResults(context: GelatoSubmissionContext, graph: GelatoProviderOrder[]) {
   const engineering = isGelatoEngineeringOrderKey(context.submission.root_order_id) ||
     context.members.some(member => isGelatoEngineeringOrderKey(member.child_order_key));
@@ -57,7 +96,8 @@ export function buildGelatoLifecycleResults(context: GelatoSubmissionContext, gr
     const time = Date.parse(order.updatedAt);
     const before = previous.last_event_at ? Date.parse(previous.last_event_at) : NaN;
     let reason = !Number.isFinite(time) || !Number.isFinite(before) ? 'provider_timestamp_missing' : time < before ? 'older_provider_snapshot' :
-      time === before && digest !== gelatoSnapshotDigest(fulfillmentSnapshot(GelatoProviderOrderSchema.parse(previous.snapshot))) && !unchangedTimeDraftConversion(previous, order) ? 'conflicting_provider_snapshot' :
+      time === before && digest !== gelatoSnapshotDigest(fulfillmentSnapshot(GelatoProviderOrderSchema.parse(previous.snapshot))) &&
+        !unchangedTimeDraftConversion(previous, order) && !trackingAddedAtSameTime(previous, order) ? 'conflicting_provider_snapshot' :
       gelatoTransitionReason(previous.status, order.fulfillmentStatus, previous.order_type, order.orderType, previous.progress_status);
     const accepted = !reason;
     const safetyReason = engineering ? gelatoTestSafetyReason(order) : null;

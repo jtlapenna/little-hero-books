@@ -14,6 +14,7 @@ type WorkflowNode = {
   name?: string;
   type?: string;
   typeVersion?: number;
+  credentials?: { httpHeaderAuth?: { id: string } };
   disabled?: boolean;
   onError?: string;
   parameters?: Record<string, unknown>;

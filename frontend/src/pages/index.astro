@@ -1,4 +1,5 @@
 ---
+import { BOOK_PRICE } from '../lib/storefrontPrice';
 import Layout from '../layouts/Layout.astro';
 import Hero from '../components/Hero.astro';
 import Button from '../components/Button.astro';
@@ -48,7 +49,7 @@ const homepageFaqSchema = {
     characterA="/homepage-hero-character-a.webp"
     characterB="/homepage-hero-character-b.webp"
     title="Personalized Books Where Your Child Is The Actual Hero"
-    subtitle="Build their look, hometown, dedication, pronouns, and animal companion"
+    subtitle={`Personalize a 32-page softcover for ${BOOK_PRICE} plus shipping.`}
     buttonText="Create A Personalized Book"
     buttonHref="/create/character"
   />

@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "53dc9ab847f9e6e8c9114eefcb01ad57e175929e398d7c5cf8309f9268a5a05a",
+  "sourceSnapshotSha256": "4a82fc38a7db65c90ff5b394247813dc0d63734f4808efb8ac4601e509773b09",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -45,6 +45,7 @@
     "back-end/scripts/test-book-layout-v3.ts",
     "back-end/scripts/test-book-operator-transitions.ts",
     "back-end/scripts/test-book-reassembly.ts",
+    "back-end/scripts/test-checkout-preparation-route.ts",
     "back-end/scripts/test-csv-request-boundary.ts",
     "back-end/scripts/test-customization-zip-consumers.ts",
     "back-end/scripts/test-final-book-flying-orientation.ts",
@@ -53,6 +54,8 @@
     "back-end/scripts/test-gelato-consumer-api.ts",
     "back-end/scripts/test-gelato-financial-observation.ts",
     "back-end/scripts/test-gelato-large-artifact.ts",
+    "back-end/scripts/test-gelato-lifecycle.ts",
+    "back-end/scripts/test-gelato-notifications.ts",
     "back-end/scripts/test-gelato-ordinary-release-store.ts",
     "back-end/scripts/test-gelato-print-pdf.ts",
     "back-end/scripts/test-gelato-release-application.ts",
@@ -194,6 +197,7 @@
     "back-end/src/lib/books/w3-assembly-input.ts",
     "back-end/src/lib/books/w3-assembly-state.ts",
     "back-end/src/lib/canonical-json-sha256.ts",
+    "back-end/src/lib/checkout-preparation-v1.ts",
     "back-end/src/lib/cron-order-guards.ts",
     "back-end/src/lib/csv-book-selection.ts",
     "back-end/src/lib/csv-upload-helpers.ts",
@@ -237,7 +241,13 @@
     "docs/n8n-workflow-files/repo-centric/workflows/w2A-SW3-Upload.repo-centric.json",
     "docs/n8n-workflow-files/repo-centric/workflows/w2B-sw1-single-pose.repo-centric.json",
     "docs/n8n-workflow-files/repo-centric/workflows/w3-Book-Assembly.repo-centric.json",
+    "frontend/src/components/create/islands/CheckoutForm.tsx",
+    "frontend/src/lib/storefrontPrice.ts",
+    "frontend/src/pages/index.astro",
+    "frontend/src/pages/our-books.astro",
+    "frontend/src/pages/preview.astro",
     "scripts/w15-failure-routing.cjs",
+    "shared/storefront-price.json",
     "tools/inner-voice-placement-editor/build_final_book_candidate.py",
     "tools/inner-voice-placement-editor/export_flow_candidate.py",
     "tools/inner-voice-placement-editor/final-book-revisions-20261117/.gitignore",
@@ -325,6 +335,7 @@
     "back-end/src/app/api/internal/w2a/resolve-pose-worklist/route.ts",
     "back-end/src/lib/books/build-gelato-print-pdf.ts",
     "back-end/src/lib/books/gelato-api-client.ts",
+    "back-end/src/lib/books/gelato-lifecycle.ts",
     "back-end/src/lib/books/gelato-print-admission.ts",
     "back-end/src/lib/books/gelato-stored-file.ts",
     "back-end/src/lib/books/gelato-submission.ts",
@@ -708,6 +719,11 @@
       "sha256": "bc8309837397312efdb64ba34657f207fa490fc13585c817fc90b1d14f3d0a36"
     },
     {
+      "path": "back-end/scripts/test-checkout-preparation-route.ts",
+      "kind": "source",
+      "sha256": "2780945fdceaa8dcf8650b1898a3133c7b06b153909ad960972b77f5c3456dcf"
+    },
+    {
       "path": "back-end/scripts/test-checkout-validation.ts",
       "kind": "source",
       "sha256": "977bf8a10324f3e1885597eb2e008383403b0056c366f30a4ef4a63012a0507d"
@@ -828,6 +844,11 @@
       "sha256": "3570d19391e03536588075aca9a5e10021e5814e545a0853f73d7a30290e04e9"
     },
     {
+      "path": "back-end/scripts/test-gelato-lifecycle.ts",
+      "kind": "source",
+      "sha256": "d275ae9bcf37d47d936e29f679e18316ff37eb01ece92e97109cdb92832f8dc2"
+    },
+    {
       "path": "back-end/scripts/test-gelato-local-journey.ts",
       "kind": "source",
       "sha256": "d1e38ad7444c83da64118440cb60c6dd7643ed12d653cc68c72b6b436406a059"
@@ -841,6 +862,11 @@
       "path": "back-end/scripts/test-gelato-native-queue.ts",
       "kind": "source",
       "sha256": "31ebe15f9e6b354135c2ee08362254da27a3a2ca4671a6e66303d2c7a29a86b2"
+    },
+    {
+      "path": "back-end/scripts/test-gelato-notifications.ts",
+      "kind": "source",
+      "sha256": "f2d2cbe6228844f6f22accc2c861b07970664678f820e2a1f47ebf78a3567406"
     },
     {
       "path": "back-end/scripts/test-gelato-ordinary-release-store.ts",
@@ -1025,7 +1051,7 @@
     {
       "path": "back-end/scripts/test-w2-workflow-contracts.ts",
       "kind": "source",
-      "sha256": "00a8527f77dd167b70703f486ad12d395b48786bae9c473a1868b9746557c71b"
+      "sha256": "cce0cde90b657842ff86b809d8ad8c2fee65adc166a811334629182216eef630"
     },
     {
       "path": "back-end/scripts/test-w2a-base-input.ts",
@@ -1195,7 +1221,7 @@
     {
       "path": "back-end/src/app/api/checkout/create/route.ts",
       "kind": "source",
-      "sha256": "f9464b57a4568778c7996eb7939ec05cb1f7c5078ce8ee3bf98a2a39ee13caf6"
+      "sha256": "be7f3f21cb6cc426d3596291ba862a98ea7ddd07e9314b33b1172d623fa71c95"
     },
     {
       "path": "back-end/src/app/api/cron/amazon-orders/route.ts",
@@ -1640,7 +1666,7 @@
     {
       "path": "back-end/src/lib/books/gelato-lifecycle.ts",
       "kind": "source",
-      "sha256": "64d84dc8844b0ba0fa82632e3f10f3b033f2614562f200d4c9f01801a3983a61"
+      "sha256": "4f522e0a992fed61e80f4f94daf324a210003ce4fa8c511d436166f1c3202eb6"
     },
     {
       "path": "back-end/src/lib/books/gelato-native-queue.ts",
@@ -1851,6 +1877,11 @@
       "path": "back-end/src/lib/canonical-json-sha256.ts",
       "kind": "source",
       "sha256": "f09daf430cf25b1b01aa041919022763ae73557be1909866d19ed539274735fa"
+    },
+    {
+      "path": "back-end/src/lib/checkout-preparation-v1.ts",
+      "kind": "source",
+      "sha256": "9e29dd2e8af20d565d3c5a3574d745773de1e03443b6396bbe9050ba39a3baf0"
     },
     {
       "path": "back-end/src/lib/cron-order-guards.ts",
@@ -2325,12 +2356,37 @@
     {
       "path": "docs/security/book-layout-source-evidence-2026-10-30/verify.py",
       "kind": "evidence",
-      "sha256": "3cf0b508e37b71f899de9240480c9d8b3bae539a0b902e8e885e8bb6073ec41e"
+      "sha256": "2f7bcad3a3ab1c9b5f0774015dcfa525289c1d0b5051832d9d56bfa84d80d53b"
     },
     {
       "path": "docs/security/lhl-cron-source-evidence-2026-10-23/manifest.json",
       "kind": "evidence",
       "sha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749"
+    },
+    {
+      "path": "frontend/src/components/create/islands/CheckoutForm.tsx",
+      "kind": "source",
+      "sha256": "7edeb44de1e39d7768aa47075f2c728641e8016e7ca9493da11174871e597d70"
+    },
+    {
+      "path": "frontend/src/lib/storefrontPrice.ts",
+      "kind": "source",
+      "sha256": "a85ddfffa693eb24b1d2f6b362bd33a9f251ac6271ad3fe06f079650aeeb21b3"
+    },
+    {
+      "path": "frontend/src/pages/index.astro",
+      "kind": "source",
+      "sha256": "6d5ff533e7d097a9e960893436d838b55de043c35d70ebc23fbbbd094232b9e3"
+    },
+    {
+      "path": "frontend/src/pages/our-books.astro",
+      "kind": "source",
+      "sha256": "b761dc979977a4b5b5fe64dfb8f13c07535cef17592e5ee82eef51f6b74a9012"
+    },
+    {
+      "path": "frontend/src/pages/preview.astro",
+      "kind": "source",
+      "sha256": "e38ffaa79f6295c9b51e683a53d6bb6d15dc929f1e7e5449e220abe46d3d22c3"
     },
     {
       "path": "scripts/security/compromised-credential-fingerprints.json",
@@ -2346,6 +2402,11 @@
       "path": "scripts/w15-failure-routing.cjs",
       "kind": "source",
       "sha256": "4acdca55b51eb6f1a4db789f59ed88ff5c8b6912b2ff69fe8ac17929f726355b"
+    },
+    {
+      "path": "shared/storefront-price.json",
+      "kind": "source",
+      "sha256": "b2b25b564e13675ea6ce4dd2f3d27b5e186d70f95e1c7f22e6249ff9bd3ff6a7"
     },
     {
       "path": "tools/inner-voice-placement-editor/build_final_book_candidate.py",

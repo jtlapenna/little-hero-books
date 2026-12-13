@@ -1,4 +1,5 @@
 ---
+import { BOOK_PRICE } from '../lib/storefrontPrice';
 import Layout from '../layouts/Layout.astro';
 import Button from '../components/Button.astro';
 
@@ -152,7 +153,7 @@ const characters = [
           </dd></div>
           <div class="fact"><dt>Story title</dt><dd><em>Finding Our Inner Voice</em></dd></div>
           <div class="fact"><dt>Available on</dt><dd>Amazon Custom (live) and littleherolabs.com (D2C, launching)</dd></div>
-          <div class="fact"><dt>Pricing</dt><dd>$22.99 launch price on Amazon</dd></div>
+          <div class="fact"><dt>Pricing</dt><dd>{BOOK_PRICE} plus shipping at Little Hero Labs</dd></div>
           <div class="fact"><dt>Production</dt><dd>Lulu print network, typical 3&ndash;5 business days</dd></div>
         </dl>
       </div>

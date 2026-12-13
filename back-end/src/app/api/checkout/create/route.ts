@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PUBLIC_BODY_LIMITS, readBoundedRequestText, RequestBodyError } from '@/lib/request-body';
 import { z } from 'zod';
+import storefrontPrice from '../../../../../../shared/storefront-price.json';
 import { stripOvernightTestMarker } from '@/lib/messaging/test-order-guard';
 import Stripe from 'stripe';
 import { supabase } from '@/lib/supabase-client';
@@ -228,7 +229,7 @@ const BodySchema = z.object({
   books: z.array(BookItemSchema).min(1).max(5).optional(),
 });
 
-const DEFAULT_AMOUNT_CENTS = 2999; // $29.99
+const DEFAULT_AMOUNT_CENTS = storefrontPrice.bookPriceCents;
 
 export async function POST(request: NextRequest) {
   const corsHeaders = getCorsHeaders(request);

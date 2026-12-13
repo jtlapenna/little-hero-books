@@ -91,7 +91,8 @@ function compareProducer(body: unknown, response: Record<string, any>) {
       resolvedFormatId: product.requestedFormatId, innerVoicePageCount: null, innerVoiceConfigVersion: null });
     assert.deepEqual(JSON.parse(JSON.stringify(expected.orderPayload)), rows[index]);
   }
-  const quote = producer.quote(inputs, parsed.shipping_tier, process.env.D2C_CHECKOUT_AMOUNT_CENTS);
+  // Compare with the immutable pre-extraction fixture at its historical price.
+  const quote = producer.quote(inputs, parsed.shipping_tier, process.env.D2C_CHECKOUT_AMOUNT_CENTS ?? '2999');
   const lineItems = producer.lineItems(inputs, quote.bookCents);
   for (let index = 0; index < inputs.length; index++) {
     const price = lineItems[index].price_data!;
@@ -105,6 +106,7 @@ const quiet = console.error; console.error = () => {};
 try {
   reset();
   const oneInput = { ...base, character_specs: char, dedication: 'For you', product_info: { book_id: 'legacy-book', format_id: 'legacy-format', bookId: 'chosen-book', formatId: 'chosen-format', custom: 'value' } };
+  assert.equal(producer.quote(producer.bookInputs(producer.parse(oneInput)), 'mail', undefined).bookCents, 3499);
   const one = await run(oneInput);
   compareProducer(oneInput, one.body);
   assert.equal(one.status, 201); assert.equal(rows.length, 1); assert.equal(one.body.book_count, 1);
@@ -204,6 +206,12 @@ try {
   reset();
   const nonUs = await run({ ...base, shipping_address: { ...base.shipping_address, country: 'CA' }, character_specs: char });
   assert.equal(nonUs.status, 400); assert.equal(calls.length, 0);
+  reset();
+  activePost = (await import('../src/app/api/checkout/create/route')).POST;
+  const current = await run({ ...base, character_specs: { name: 'One', age: 3 } }, 'storefront-current');
+  assert.equal(current.status, 201);
+  assert.equal(stripe().get('line_items[0][price_data][unit_amount]'), '3499');
+  assert.equal(stripe().get('line_items[1][price_data][unit_amount]'), '674');
   console.log('Checkout frozen-route V1 characterization: single, siblings, aliases, pricing and failure ordering passed.');
 } finally { globalThis.fetch = originalFetch; console.error = quiet; }
 
