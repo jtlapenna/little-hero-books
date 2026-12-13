@@ -6,14 +6,21 @@ const parents = ['9E0oVs46bMoiyRIP', 'TDwc85g03FqPf9D6', 'HduzTWm0ekmrvwrn',
 const trigger = 'Parent Workflow Error';
 const names = [trigger, 'Report Verified Failure', 'Check Assembly Recovery', 'Wait for Assembly Lease', 'Reconcile Stopped Assembly'];
 
-function configure(workflow, credential) {
+function configure(workflow) {
   if (parents.includes(workflow.id)) {
     if (workflow.settings.errorWorkflow && workflow.settings.errorWorkflow !== monitorId) throw Error('Unexpected error owner');
     workflow.settings.errorWorkflow = monitorId;
     workflow.settings.saveDataErrorExecution = 'all';
     return;
   }
+  // W1.5 lives in the team project. Its credential is scoped to that project,
+  // and same-owner callers exclude the seven production parent workflows.
+  const credential = workflow.nodes.find(node => node.name === 'Orphaned: Recover: Create Manifest')?.credentials?.httpHeaderAuth;
   if (workflow.id !== monitorId || !credential?.id || workflow.settings.errorWorkflow) throw Error('Invalid W1.5 configuration');
+  const existing = workflow.settings.callerIds;
+  if (existing && existing !== parents.join(',')) throw Error('Unexpected caller list');
+  workflow.settings.callerPolicy = 'workflowsFromAList';
+  workflow.settings.callerIds = parents.join(',');
   const http = phase => ({
     type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, retryOnFail: true, maxTries: 5, waitBetweenTries: 5000,
     credentials: { httpHeaderAuth: credential },

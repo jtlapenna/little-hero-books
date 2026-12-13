@@ -1134,13 +1134,18 @@ async function main(): Promise<void> {
   strictAssert.equal(patches.length,beforeDuplicate);
 
   const {configure, monitorId, parents} = require('../../scripts/w15-failure-routing.cjs');
-  const monitor = {id: monitorId,settings:{},nodes:[] as WorkflowNode[],connections:{}};
-  configure(monitor,{id:'test'});
+  const monitor = {id: monitorId,settings:{callerIds:'',callerPolicy:'workflowsFromSameOwner'},
+    nodes:[{name:'Orphaned: Recover: Create Manifest',type:'n8n-nodes-base.httpRequest',credentials:{httpHeaderAuth:{id:'team-backend'}}}] as WorkflowNode[],
+    connections:{}};
+  configure(monitor);
+  strictAssert.equal(monitor.settings.callerPolicy,'workflowsFromAList');
+  strictAssert.deepEqual(monitor.settings.callerIds.split(','),parents);
+  strictAssert.match(JSON.stringify(monitor.nodes[2]), /team-backend/);
   const firstVersion = JSON.stringify(monitor);
-  configure(monitor,{id:'test'});
+  configure(monitor);
   strictAssert.equal(JSON.stringify(monitor),firstVersion);
-  strictAssert.equal(monitor.nodes[0].type,'n8n-nodes-base.errorTrigger');
-  strictAssert.equal(monitor.nodes[3].parameters?.amount,6);
+  strictAssert.equal(monitor.nodes[1].type,'n8n-nodes-base.errorTrigger');
+  strictAssert.equal(monitor.nodes[4].parameters?.amount,6);
   for (const id of parents) {
     const workflow = {id,settings:{errorWorkflow:''}};
     configure(workflow);
