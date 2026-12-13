@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clipboard,
+  ExternalLink,
   Printer,
   X,
 } from 'lucide-react';
@@ -262,13 +263,23 @@ export function PostPdfStage({
   const manuallyUnflaggedRef = useRef<Set<string>>(new Set());
   // Track pages that the user has manually flagged (persist across re-renders)
   const manuallyFlaggedRef = useRef<Set<string>>(new Set());
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
+  const linkDetails = useRef<HTMLDetailsElement>(null);
+  const [downloadFailed, setDownloadFailed] = useState(false);
   const [sendingToPrint, setSendingToPrint] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
 
   const previewUrl =
     finalApprovalResult?.previewUrl || order.customerPreview?.url || null;
-  const previewToken = finalApprovalResult?.token || order.customerPreview?.token;
+  useEffect(() => {
+    setCopyState('idle');
+    setDownloadFailed(false);
+  }, [previewUrl]);
+  useEffect(() => {
+    if (copyState !== 'copied') return;
+    const timer = window.setTimeout(() => setCopyState('idle'), 2500);
+    return () => window.clearTimeout(timer);
+  }, [copyState]);
   const previewRequestedAt =
     finalApprovalResult?.requestedAt ||
     order.customerPreview?.requestedAt ||
@@ -278,37 +289,35 @@ export function PostPdfStage({
   const hasExistingPreview = Boolean(order.customerPreview?.url);
   const previewJustSent = Boolean(finalApprovalResult?.previewUrl);
   const latestNotification = finalApprovalResult?.notification ?? order.customerPreview?.notification ?? null;
-  const notificationWasSent =
-    Boolean(finalApprovalResult?.notification?.sent) ||
-    order.customerPreview?.notification?.status === 'sent';
+  const notificationWasSent = finalApprovalResult?.notification
+    ? finalApprovalResult.notification.sent
+    : order.customerPreview?.notification?.status === 'sent';
   const notificationSuppressed = Boolean(order.customerMessagesSuppressed || finalApprovalResult?.notification?.skipped || order.customerPreview?.notification?.status === 'suppressed');
-  const notificationFailed = !notificationSuppressed && (
-    Boolean(finalApprovalResult?.notification && !finalApprovalResult.notification.sent) ||
-    order.customerPreview?.notification?.status === 'failed');
+  const deliveryUnverified = !finalApprovalResult?.notification &&
+    (order.previewLookupFailed || order.customerPreview?.notification?.status === 'unverified');
+  const notificationFailed = !notificationSuppressed && (finalApprovalResult?.notification
+    ? !finalApprovalResult.notification.sent
+    : order.customerPreview?.notification?.status === 'failed');
   const customerApprovalStatus = order.customerApprovalStatus ?? '';
   const orderStatus = order.status ?? '';
   const revisionCount = typeof order.revisionCount === 'number' ? order.revisionCount : 0;
   const customerApprovedPreview = customerApprovalStatus === 'approved';
-  const customerApprovalStatusLabel =
-    customerApprovalStatus === 'pending'
-      ? notificationWasSent
-        ? 'sent, awaiting customer'
-        : hasExistingPreview || previewJustSent
-          ? notificationSuppressed ? 'test preview ready, messages suppressed' : 'link created, notification not sent'
-          : 'not sent'
-      : customerApprovalStatus
-        ? customerApprovalStatus.replace(/_/g, ' ')
-        : 'not requested';
-  const customerApprovalStatusClass =
-    customerApprovalStatus === 'approved'
-      ? 'bg-green-100 text-green-800'
-      : customerApprovalStatus === 'revision_requested'
-      ? 'bg-orange-100 text-orange-800'
-      : customerApprovalStatus === 'pending' && notificationWasSent
-      ? 'bg-purple-100 text-purple-800'
-      : customerApprovalStatus === 'pending'
-      ? 'bg-amber-100 text-amber-800'
-      : 'bg-gray-100 text-gray-700';
+  const previewStatus = customerApprovedPreview ? 'Approved'
+    : customerApprovalStatus === 'revision_requested' ? 'Revision requested'
+    : finalApprovalIsLoading ? 'Sending…'
+    : notificationSuppressed ? 'Test only'
+    : deliveryUnverified ? 'Delivery unverified'
+    : notificationFailed ? 'Delivery failed'
+    : notificationWasSent ? 'Awaiting customer'
+    : customerApprovalStatus && customerApprovalStatus !== 'pending'
+      ? customerApprovalStatus.replace(/_/g, ' ') : 'Not sent';
+  const previewStatusColor = customerApprovedPreview ? 'bg-green-100 text-green-800'
+    : deliveryUnverified || notificationFailed || customerApprovalStatus === 'revision_requested' ? 'bg-orange-100 text-orange-800'
+    : notificationWasSent ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-700';
+  const deliveryChannel = latestNotification?.channel === 'email' ? 'email'
+    : latestNotification?.channel === 'amazon_message' ? 'Amazon' : null;
+  const sentAt = finalApprovalResult?.notification ? undefined : order.customerPreview?.notification?.sentAt;
+  const previewAction = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-1 text-xs font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60 sm:px-3 sm:text-sm';
   const approvalSendDisabled =
     Boolean(bookReviewOwnershipIssue(order)) || approvalRefreshRequired || finalApprovalIsLoading || ((previewJustSent || hasExistingPreview) && (notificationWasSent || notificationSuppressed));
   const approvalSendLabel = notificationSuppressed
@@ -400,9 +409,6 @@ export function PostPdfStage({
   const loadPagesRef = useRef<((replacedPage?: string) => Promise<void>) | null>(null);
   // Track spreads length for keyboard navigation to avoid stale closures
   const spreadsLengthRef = useRef(0);
-  useEffect(() => {
-    setCopied(false);
-  }, [previewUrl]);
 
 
   // Reset ref and spread index when orderId changes
@@ -2042,6 +2048,8 @@ export function PostPdfStage({
                 ? (order.isWorkflowTest ? 'The customer approved the preview. Prepare the print PDF and quote; submission stays held for your separate review.' : order?.printProvider === 'gelato' ? `The customer approved the preview. Create ${printBookCount > 1 ? `${printBookCount} held drafts` : 'a held draft'} for review before printing.` : `The customer approved the preview. Queue ${printBookCount > 1 ? `all ${printBookCount} books` : 'this order'} for print production.`)
                 : isApproved && notificationWasSent
                 ? 'Customer preview was sent. Wait for customer approval before printing.'
+                : isApproved && deliveryUnverified
+                ? 'Check the customer message history before sending this preview again.'
                 : isApproved && hasExistingPreview && notificationSuppressed
                 ? 'Test preview is ready. Open the link to review and approve it; customer messages are suppressed.'
                 : isApproved && hasExistingPreview
@@ -2086,7 +2094,11 @@ export function PostPdfStage({
                 </button>
               ) : (
               <button
-                onClick={onInitiateWorkflow}
+                onClick={() => {
+                  if (!deliveryUnverified || window.confirm('Delivery could not be verified. Send the preview now?')) {
+                    onInitiateWorkflow();
+                  }
+                }}
                   disabled={approvalSendDisabled}
                   className={`inline-flex w-full items-center justify-center whitespace-normal px-4 py-2 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 sm:w-auto sm:whitespace-nowrap ${
                     finalApprovalIsLoading
@@ -2173,174 +2185,92 @@ export function PostPdfStage({
             </div>
           )}
 
-          <div className="rounded-lg border border-gray-200 bg-white p-4">
-            <h5 className="text-sm font-semibold text-gray-900 mb-2">Customer Preview Status</h5>
-            <div className="space-y-2 text-sm text-gray-700">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">Status:</span>
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                    customerApprovalStatusClass
-                  }`}
-                >
-                  {customerApprovalStatusLabel}
-                </span>
-              </div>
-
-              {previewRequestedAt && (
-                <p>
-                  <span className="font-medium">Requested:</span>{' '}
-                  <span className="whitespace-nowrap">{formatDate(previewRequestedAt)}</span>
-                </p>
-              )}
-              {order.customerApprovalApprovedAt && (
-                <p>
-                  <span className="font-medium">Approved:</span>{' '}
-                  <span className="whitespace-nowrap">{formatDate(order.customerApprovalApprovedAt)}</span>
-                </p>
-              )}
-              {typeof order.revisionCount === 'number' && (
-                <p>
-                  <span className="font-medium">Revisions Used:</span>{' '}
-                  {order.revisionCount} / 1
-                </p>
-              )}
-            </div>
-
-            {(previewJustSent || hasExistingPreview || finalApprovalIsLoading) && (
-              <div className="mt-4 space-y-3 rounded-md bg-gray-50 p-3 text-sm text-gray-800 border border-gray-200">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <p className="font-medium text-gray-900">Preview Link</p>
-                    <p className="text-xs text-gray-600">
-                      {notificationSuppressed
-                        ? 'Test messages are suppressed. Open the preview link to review and approve the book.'
-                        : notificationWasSent
-                        ? 'Preview generated and awaiting customer response.'
-                        : previewJustSent || hasExistingPreview
-                        ? 'Preview link generated. Customer notification has not been sent.'
-                        : 'Share this URL with the customer if Amazon messaging is unavailable.'}
-                    </p>
-                  </div>
-                  {previewUrl && (
-                    <div className="flex items-center gap-2">
-                      {/^https?:\/\//.test(previewUrl) && <a className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-blue-700 underline" href={previewUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open preview</a>}
-                      <button
-                        onClick={() => {
-                          if (!previewUrl) return;
-                          navigator.clipboard.writeText(previewUrl);
-                          setCopied(true);
-                          setTimeout(() => setCopied(false), 2500);
-                        }}
-                        className="inline-flex items-center rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-                      >
-                        <Clipboard className="h-3.5 w-3.5 mr-1" />
-                        {copied ? 'Copied!' : 'Copy'}
-                      </button>
-                      <button
-                        onClick={async () => {
-                          if (!orderId || generatingPdf) return;
-                          setGeneratingPdf(true);
-                          try {
-                            const response = await fetch(`/api/orders/${orderId}/generate-approval-pdf`);
-                            if (!response.ok) {
-                              throw new Error('Failed to generate PDF');
-                            }
-                            // Open in new tab for user to print/save
-                            const blob = await response.blob();
-                            const url = window.URL.createObjectURL(blob);
-                            const a = document.createElement('a');
-                            a.href = url;
-                            a.download = `approval-${orderId}.html`;
-                            document.body.appendChild(a);
-                            a.click();
-                            document.body.removeChild(a);
-                            window.URL.revokeObjectURL(url);
-                          } catch (error: any) {
-                            console.error('Error generating PDF:', error);
-                            alert(`Failed to generate PDF: ${error.message}`);
-                          } finally {
-                            setGeneratingPdf(false);
-                          }
-                        }}
-                        disabled={generatingPdf}
-                        className="inline-flex items-center rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                        title="Download the approval document for manual Amazon messaging"
-                      >
-                        {generatingPdf ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
-                            Generating...
-                          </>
-                        ) : (
-                          <>
-                            <Download className="h-3.5 w-3.5 mr-1" />
-                            Download approval document
-                          </>
-                        )}
-                      </button>
-                    </div>
+          <section aria-label="Customer preview" className="rounded-xl border border-gray-200 bg-white px-4 pt-4 text-sm text-gray-700">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h5 className="font-semibold text-gray-900">Customer preview</h5>
+                  <span role="status" className={`rounded-full px-2.5 py-1 text-xs font-medium ${previewStatusColor}`}>{previewStatus}</span>
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                  {customerApprovedPreview && order.customerApprovalApprovedAt ? (
+                    <span className="whitespace-nowrap">{formatDate(order.customerApprovalApprovedAt)}</span>
+                  ) : notificationSuppressed ? (
+                    <span>Customer messages are off.</span>
+                  ) : notificationWasSent && !notificationFailed ? (
+                    <span>Sent{deliveryChannel && ` via ${deliveryChannel}`}{sentAt && <> · <span className="whitespace-nowrap">{formatDate(sentAt)}</span></>}</span>
+                  ) : null}
+                  {!customerApprovedPreview && previewExpiresAt && (
+                    <span>Expires <span className="whitespace-nowrap">{formatDate(previewExpiresAt)}</span></span>
                   )}
                 </div>
-
-                <div className="rounded border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700 break-all">
-                  {previewUrl ||
-                    (finalApprovalIsLoading
-                      ? 'Generating preview link...'
-                      : hasExistingPreview
-                      ? 'Preview link not available. Refresh to retry.'
-                      : 'Preview link not yet created.')}
-                </div>
-
-                {previewExpiresAt && (
-                  <p className="text-xs text-gray-500">
-                    Expires <span className="whitespace-nowrap">{formatDate(previewExpiresAt)}</span>
-                  </p>
-                )}
-
-                {previewToken && (
-                  <p className="text-xs text-gray-500 break-all">
-                    Token: <code>{previewToken}</code>
-                  </p>
-                )}
-
-                {(previewJustSent || hasExistingPreview) && order.customerApprovalStatus === 'pending' && (
-                  <p className="text-xs text-gray-500">
-                    {notificationSuppressed
-                        ? 'Test messages are suppressed. Open the preview link to review and approve the book.'
-                        : notificationWasSent
-                      ? 'Use the copy button above if you need to resend manually.'
-                      : 'Use Send Customer Notification after fixing configuration, or copy the link manually.'}
-                  </p>
-                )}
-
-                {finalApprovalResult?.tokenCreated === false && (
-                  <p className="text-xs text-gray-500">
-                    Existing preview token reused for this customer.
-                  </p>
-                )}
-
-                {latestNotification && (
-                  <div className="space-y-1 text-xs">
-                    <p className="font-medium text-gray-900">
-                      {latestNotification.channel === 'email' ? 'Email' : 'Amazon Message Center'}
-                    </p>
-                    <p className="text-gray-700">
-                      {notificationSuppressed
-                        ? 'Test messages are suppressed. Open the preview link to review and approve the book.'
-                        : notificationWasSent
-                        ? (latestNotification.channel === 'email'
-                          ? 'Preview link sent via email.'
-                          : 'Preview link sent via Amazon Message Center.')
-                        : finalApprovalResult?.notification?.reason ||
-                          order.customerPreview?.notification?.errorMessage ||
-                          'Notification not sent.'}
-                    </p>
-                  </div>
-                )}
               </div>
+              {previewUrl && (
+                <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+                  {/^https?:\/\//.test(previewUrl) && (
+                    <a className={previewAction} href={previewUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+                      <ExternalLink size={15} aria-hidden />Open preview
+                    </a>
+                  )}
+                  <button type="button" className={previewAction} onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(previewUrl);
+                      setCopyState('copied');
+                    } catch {
+                      setCopyState('manual');
+                      if (linkDetails.current) {
+                        linkDetails.current.open = true;
+                        linkDetails.current.querySelector('input')?.select();
+                      }
+                    }
+                  }}>
+                    <Clipboard size={15} aria-hidden /><span aria-live="polite">{copyState === 'copied' ? 'Copied' : 'Copy link'}</span>
+                  </button>
+                  <button type="button" className={`${previewAction} col-span-2`} disabled={generatingPdf || !orderId}
+                    title="Download the approval document for manual messaging"
+                    onClick={async () => {
+                      setDownloadFailed(false);
+                      setGeneratingPdf(true);
+                      try {
+                        const response = await fetch(`/api/orders/${encodeURIComponent(orderId)}/generate-approval-pdf`);
+                        if (!response.ok || response.redirected || !response.headers.get('content-type')?.includes('text/html')) {
+                          throw new Error('Approval unavailable');
+                        }
+                        const a = document.createElement('a');
+                        a.href = URL.createObjectURL(await response.blob());
+                        a.download = `approval-${orderId}.html`;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+                      } catch {
+                        setDownloadFailed(true);
+                      } finally {
+                        setGeneratingPdf(false);
+                      }
+                    }}>
+                    {generatingPdf ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Download size={15} aria-hidden />}
+                    {generatingPdf ? 'Preparing…' : 'Download approval'}
+                  </button>
+                </div>
+              )}
+            </div>
+            {notificationFailed && !finalApprovalError && (
+              <p role="alert" className="break-words text-red-700">{finalApprovalResult?.notification?.reason || order.customerPreview?.notification?.errorMessage || 'Retry the customer notification.'}</p>
             )}
-          </div>
+            {downloadFailed && <p role="alert" className="text-red-700">Approval download failed. Please try again.</p>}
+            <details ref={linkDetails} className="text-xs open:pb-4">
+              <summary className="w-fit cursor-pointer py-3 font-medium">Preview details</summary>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {previewRequestedAt && <span>Requested <span className="whitespace-nowrap">{formatDate(previewRequestedAt)}</span></span>}
+                {customerApprovedPreview && previewExpiresAt && <span>Expires <span className="whitespace-nowrap">{formatDate(previewExpiresAt)}</span></span>}
+                {typeof order.revisionCount === 'number' && <span>Revisions used {revisionCount} / 1</span>}
+                {finalApprovalResult?.tokenCreated === false && <span>Existing link reused</span>}
+              </div>
+              {copyState === 'manual' && <p role="alert" className="mt-2">Copy the selected link manually.</p>}
+              {previewUrl && <input aria-label="Preview link" readOnly value={previewUrl} onFocus={e => e.target.select()} className="mt-2 w-full rounded-md border border-gray-200 p-2" />}
+            </details>
+          </section>
         </div>
       )}
     </div>

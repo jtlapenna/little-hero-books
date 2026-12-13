@@ -75,6 +75,7 @@ export interface SiblingOrderSummary {
 }
 
 export interface Order {
+  archiveRowId?: number;
   orderId: string;
   displayOrderId?: string; // Customer-friendly ID: LH-XXXXX for D2C orders
   platform: string;
@@ -149,6 +150,7 @@ export interface Order {
   queuedAt?: string; // queued_at from Supabase
   createdAt?: string;
   updatedAt?: string;
+  previewLookupFailed?: boolean;
   customerPreview?: {
     token: string;
     url: string;
@@ -156,7 +158,7 @@ export interface Order {
     expiresAt?: string;
     usedAt?: string;
     notification?: {
-      status: 'sent' | 'failed' | 'not_sent' | 'suppressed';
+      status: 'sent' | 'failed' | 'not_sent' | 'suppressed' | 'unverified';
       channel?: 'email' | 'amazon_message';
       sentAt?: string;
       createdAt?: string;
@@ -182,6 +184,7 @@ export interface Order {
 }
 
 export interface OrderListItem {
+  archiveRowId?: number;
   orderId: string;
   platform: string;
   rootOrderId?: string;

@@ -1,21 +1,15 @@
-# Admin email-code sign-in
+# Admin sign-in
 
-The admin has a first-party `/login` form backed by Supabase Auth. It is closed by default with `ADMIN_SUPABASE_AUTH_ENABLED=false`; the page then offers the existing Cloudflare Access handoff at `/__access_setup`.
-
-When enabled, an approved administrator requests a six-digit email code and enters it in the same browser. The default “Keep me signed in for 30 days” choice creates rolling, 30-day HttpOnly cookies. Unchecking it creates session cookies. Sessions refresh on authenticated requests. This is browser persistence, not a new absolute Supabase server-session limit. Sign out revokes the current Supabase session and clears this site's managed cookies plus local Cloudflare cookies; it does not sign out other devices or other Cloudflare applications.
+Use the [password sign-in guide](admin-password-sign-in.md) for setup and verification. The login form accepts a unique username or the full allowlisted email. The 30-day option starts unchecked. Former email-code routes return a reload message.
 
 ## Production activation
 
-Do not enable the flag until these have been verified:
-
-1. Configure production SMTP in the existing Supabase project using the current verified Little Hero Labs email provider and sender. The built-in development sender is not sufficient. Never store SMTP credentials in source, screenshots, chat, or evidence.
-2. Configure the email OTP template to display `{{ .Token }}` and configure six-digit codes. Retain email confirmations, disable public signups, and review the native OTP rate limits and expiry. The application requests `shouldCreateUser:false` and never creates an account from a sign-in form.
+1. Verify each approved administrator can use their existing confirmed Supabase Auth account and has a password before switching the login page. Keep public signup disabled.
+2. Check the approved origin and allowlist. Retain provider rate limits and confirm the recovery route works.
 3. Provision and verify only the existing approved administrators, `jeff@littleherolabs.com` and `john@littleherolabs.com`. Keep the existing server allowlist unchanged. A shipping/customer email is not an administrator identity.
 4. Verify `SUPABASE_URL` and the project's `SUPABASE_ANON_KEY` (anonymous JWT or publishable key) in the production Worker. The auth client is request-scoped and separate from the cached service-role database client. Never use a service-role/secret key for browser sessions.
-5. Publish reviewed source with the flag still false, pass exact-source CI and serving-deployment checks, then enable the exact production flag through the reviewed runtime-binding process. Preview/direct hosts must not become sign-in authorities. Preserve all existing print/workflow flags, approvals, secrets and bindings.
-6. From `https://admin.littleherolabs.com/login`, verify real email delivery, an invalid/expired code, a valid code, return to the requested screen, remembered return, refresh, and sign-out. Test on the affected phone/browser as well as desktop. Do not generate images or submit a print order to test authentication.
-
-Setup finding, November17: production SMTP and approved Auth users require configuration before activation. The existing Resend sending key is valid: an empty email payload reached validation (422, no recipient and no message sent). The earlier401 was from an endpoint outside its sending-only permissions. The verified domain is ready; the SMTP form is prepared for the user to submit the credential. No production activation has been performed yet.
+5. Run the release checks and verify the database migration before deploying. Keep the existing managed sign-in binding on the approved host only. Preview and direct hosts must not become sign-in authorities.
+6. Verify username and full-email sign-in at `https://admin.littleherolabs.com/login`, invalid credentials, the requested return screen, session persistence, refresh, and sign-out on desktop and phone.
 
 ## Identity and recovery contracts
 

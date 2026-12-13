@@ -9,6 +9,8 @@ import crypto from 'crypto';
 import { supabase } from './supabase-client';
 
 interface PreviewTokenRow {
+  order_row_id?: number | null;
+  id?: string;
   token: string;
   order_id: string;
   created_at?: string | null;
@@ -17,6 +19,8 @@ interface PreviewTokenRow {
 }
 
 export interface PreviewTokenInfo {
+  orderRowId?: number;
+  id?: string;
   token: string;
   orderId: string;
   createdAt?: string;
@@ -31,6 +35,8 @@ export interface EnsurePreviewTokenResult {
 
 function mapPreviewTokenRow(row: PreviewTokenRow): PreviewTokenInfo {
   return {
+    id: row.id,
+    orderRowId: row.order_row_id ?? undefined,
     token: row.token,
     orderId: row.order_id,
     createdAt: row.created_at || undefined,
@@ -41,7 +47,7 @@ function mapPreviewTokenRow(row: PreviewTokenRow): PreviewTokenInfo {
 
 async function createPreviewTokenRecord(
   orderId: string,
-  createdBy: string = 'system'
+  orderRowId?: number,
 ): Promise<PreviewTokenInfo> {
   const randomBytes = crypto.randomBytes(32);
   const hash = crypto.createHash('sha256').update(randomBytes).digest('hex');
@@ -57,9 +63,10 @@ async function createPreviewTokenRecord(
       order_id: orderId,
       token,
       expires_at: expiresAtIso,
-      created_by: createdBy,
+      created_by: 'system',
+      order_row_id: orderRowId,
     })
-    .select('token, order_id, created_at, expires_at, used_at')
+    .select('id, token, order_id, order_row_id, created_at, expires_at, used_at')
     .single();
 
   if (error || !data) {
@@ -76,6 +83,7 @@ async function createPreviewTokenRecord(
 }
 
 export interface TokenValidationResult {
+  orderRowId?: number;
   valid: boolean;
   orderId?: string;
   error?: string;
@@ -90,8 +98,8 @@ export interface TokenValidationResult {
  * @param orderId - The order ID (amazon_order_id or order id)
  * @returns The generated token (format: [orderId]-[hash])
  */
-export async function generatePreviewToken(orderId: string): Promise<string> {
-  const record = await createPreviewTokenRecord(orderId);
+export async function generatePreviewToken(orderId: string, orderRowId?: number): Promise<string> {
+  const record = await createPreviewTokenRecord(orderId, orderRowId);
   return record.token;
 }
 
@@ -104,7 +112,7 @@ export async function generatePreviewToken(orderId: string): Promise<string> {
 async function validateToken(token: unknown, allowUsed: boolean): Promise<TokenValidationResult> {
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{8,512}$/.test(token)) return { valid: false, error: 'Invalid token' };
   const { data, error } = await supabase.from('preview_tokens')
-    .select('order_id, expires_at, used_at').eq('token', token).single();
+    .select('order_id, order_row_id, expires_at, used_at').eq('token', token).single();
   if (error || !data || typeof data.order_id !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(data.order_id)) {
     return { valid: false, error: 'Invalid token' };
   }
@@ -112,7 +120,7 @@ async function validateToken(token: unknown, allowUsed: boolean): Promise<TokenV
   if (!Number.isFinite(expires) || expires <= Date.now()) return { valid: false, expired: true, error: 'Token expired' };
   const used = Boolean(data.used_at);
   if (used && !allowUsed) return { valid: false, used: true, error: 'Token already used' };
-  return { valid: true, orderId: data.order_id, used, expiresAt: new Date(expires).toISOString() };
+  return { valid: true, orderId: data.order_id, orderRowId: data.order_row_id ?? undefined, used, expiresAt: new Date(expires).toISOString() };
 }
 
 /** Read authority may survive consumption, but never expiration. */
@@ -180,11 +188,12 @@ export async function getTokensForOrder(orderId: string) {
 }
 
 export async function getActivePreviewToken(
-  orderId: string
+  orderId: string,
+  options: { throwOnError?: boolean } = {},
 ): Promise<PreviewTokenInfo | null> {
   const { data, error } = await supabase
     .from('preview_tokens')
-    .select('token, order_id, created_at, expires_at, used_at')
+    .select('id, token, order_id, order_row_id, created_at, expires_at, used_at')
     .eq('order_id', orderId)
     .order('created_at', { ascending: false })
     .limit(5);
@@ -194,6 +203,7 @@ export async function getActivePreviewToken(
       `[Preview Tokens] Error fetching active token for order ${orderId}:`,
       error
     );
+    if (options.throwOnError) throw new Error('Preview link lookup failed');
     return null;
   }
 
@@ -224,7 +234,7 @@ export async function getPreviewTokenForOrderLink(
 ): Promise<PreviewTokenInfo | null> {
   const { data, error } = await supabase
     .from('preview_tokens')
-    .select('token, order_id, created_at, expires_at, used_at')
+    .select('id, token, order_id, order_row_id, created_at, expires_at, used_at')
     .eq('order_id', orderId)
     .order('created_at', { ascending: false })
     .limit(5);
@@ -237,15 +247,16 @@ export async function getPreviewTokenForOrderLink(
 }
 
 export async function ensureActivePreviewToken(
-  orderId: string
+  orderId: string,
+  orderRowId: number,
 ): Promise<EnsurePreviewTokenResult> {
-  const existing = await getActivePreviewToken(orderId);
+  const existing = await getActivePreviewToken(orderId, { throwOnError: true });
 
   if (existing) {
     return { record: existing, created: false };
   }
 
-  const record = await createPreviewTokenRecord(orderId);
+  const record = await createPreviewTokenRecord(orderId, orderRowId);
   return { record, created: true };
 }
 

@@ -9,7 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { generatePreviewToken } from '@/lib/preview-tokens';
-import { getOrderFromSupabase, updateOrderInSupabase } from '@/lib/supabase-client';
+import { getOrderFromSupabase, supabase } from '@/lib/supabase-client';
 
 export async function POST(request: NextRequest) {
   try {
@@ -33,13 +33,19 @@ export async function POST(request: NextRequest) {
     }
 
     // Generate token
-    const token = await generatePreviewToken(orderId);
+    const bookId = order.orderId ?? order.order_id;
+    if (!bookId || (bookId !== orderId && String(order.id) !== String(orderId))) {
+      return NextResponse.json({ error: 'An exact book is required' }, { status: 409 });
+    }
+    const token = await generatePreviewToken(bookId, order.id);
 
     // Update order status to indicate preview is ready
-    await updateOrderInSupabase(orderId, {
+    const { data, error } = await supabase.from('orders').update({
       customer_approval_status: 'pending',
-      customer_approval_requested_at: new Date().toISOString()
-    });
+      customer_approval_requested_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }).eq('id', order.id).select('id').maybeSingle();
+    if (error || !data) return NextResponse.json({ error: 'Book changed. Refresh the order.' }, { status: 409 });
 
     // Generate preview URL for customer-facing site
     // Determine customer site URL based on environment

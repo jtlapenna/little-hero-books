@@ -21,6 +21,9 @@ delete process.env.AMAZON_SANDBOX_MODE;
 type Row = Record<string, any>;
 const tables: Record<string, Row[]> = {};
 let resendCalls = 0, amazonCalls = 0;
+let tokenReadFailed = false;
+let archiveDuringRead = false;
+let replaceAfterIssuance = false;
 const original = globalThis.fetch;
 const logs: string[] = [];
 const keep = { log: console.log, warn: console.warn, error: console.error, info: console.info };
@@ -28,6 +31,7 @@ const quiet = (...args: unknown[]) => { logs.push(args.map(String).join(' ')); }
 
 function matches(row: Row, key: string, filter: string): boolean {
   if (['select', 'limit', 'order', 'offset'].includes(key)) return true;
+  if (filter.startsWith('gte.')) return Date.parse(row[key]) >= Date.parse(filter.slice(4));
   if (filter.startsWith('eq.')) return String(row[key]) === filter.slice(3);
   if (filter.startsWith('is.null')) return row[key] == null;
   if (filter.startsWith('not.is.null')) return row[key] != null;
@@ -48,7 +52,13 @@ globalThis.fetch = async (input, init) => {
   }
   assert.equal(url.origin, 'https://guard-db.example.test', `Unexpected host ${url.host}`);
   const table = url.pathname.replace('/rest/v1/', '');
+  if (table === 'preview_tokens' && tokenReadFailed) return Response.json({message:'lookup failed'},{status:400});
   const rows = (tables[table] ??= []);
+  if (archiveDuringRead && table === 'orders') {
+    archiveDuringRead = false;
+    tables.preview_tokens[0].expires_at = '1970-01-01T00:00:00Z';
+    rows.shift();
+  }
   const selected = rows.filter(row => [...url.searchParams].every(([key, filter]) => matches(row, key, filter)));
   const single = request.headers.get('accept')?.includes('vnd.pgrst.object');
   const respond = (data: Row[], status = 200) => Response.json(single ? data[0] ?? null : data, { status });
@@ -56,7 +66,11 @@ globalThis.fetch = async (input, init) => {
   if (request.method === 'PATCH') { const patch = await request.json(); selected.forEach(row => Object.assign(row, patch)); return respond(selected); }
   if (request.method === 'POST') {
     const body = await request.json(), items = (Array.isArray(body) ? body : [body]).map((item: Row) => ({ id: rows.length + 1, ...item }));
-    rows.push(...items); return respond(items, 201);
+    rows.push(...items);
+    if (table === 'preview_tokens' && replaceAfterIssuance) {
+      tables.orders = [{...tables.orders[0], id:123}];
+    }
+    return respond(items, 201);
   }
   return respond([]);
 };
@@ -95,14 +109,25 @@ async function main() {
       customer_approval_status: 'pending', customer_approval_requested_at: new Date(Date.now() - hours * 3600_000).toISOString(),
       preview_reminder_sent: null, revision_count: 0, product_info: isMarked ? marked : unmarked });
     const sends: string[] = [], updates: Row[] = [];
-    const fakeDb: any = { from: () => { const chain: any = { select: () => chain, eq: () => chain, not: () => chain,
-      single: async () => ({ data: { customer_approval_status: 'pending', customer_approval_approved_at: null }, error: null }),
-      then: (resolve: (value: unknown) => void) => resolve({ data: [row], error: null }) }; return chain; } };
+    const fakeDb: any = { from: () => {
+      let patch: Row | undefined;
+      const filters = new Map<string, unknown>();
+      const chain: any = { select: () => chain,
+        eq: (key:string, value:unknown) => {filters.set(key,value);return chain;}, not: () => chain,
+        update: (data:Row) => {patch=data;return chain;},
+        single: async () => {
+          assert.equal(filters.get('id'),row.id);
+          if (patch) {
+            assert.equal(filters.get('customer_approval_requested_at'),row.customer_approval_requested_at);
+            updates.push(patch);
+          }
+          return {data:row,error:null};
+        },
+        then: (resolve: (value: unknown) => void) => resolve({ data: [row], error: null }) }; return chain; } };
     const result = await processPreviewReminders(fakeDb, undefined, {
       getActivePreviewToken: async (orderId: string) => ({ token: 'synthetic-token', orderId, expiresAt: '2999-01-01T00:00:00Z' }) as any,
       sendD2CPreviewEmail: async (params: any) => { sends.push(`d2c:${params.reminderType}`); return { success: true, messageId: 'm' }; },
       sendAmazonPreviewMessage: async (params: any) => { sends.push(`amazon:${params.reminderType}`); return { success: true, messageId: 'm' }; },
-      updateOrderInSupabase: (async (_id: string, patch: Row) => { updates.push(patch); }) as any,
     });
     const expected = hours >= 72 ? 'auto-approval' : hours >= 48 ? 'reminder-day-2' : 'reminder-day-1';
     if (isMarked) {
@@ -112,6 +137,28 @@ async function main() {
       assert.deepEqual(sends, [`${platform}:${expected}`]); assert.equal(updates.length, 1); assert.equal(updates[0].preview_reminder_sent, expected); assert.equal(result.sent, 1);
     }
   }
+  for (const scenario of ['archived','lookup-error','replacement-link','changed-recipient']) {
+    const original = order({orderId:'GUARD-R',customer_approval_status:'pending',
+      customer_approval_requested_at:new Date(Date.now()-26*3600_000).toISOString()});
+    let tokenRead = false, sends = 0, writes = 0;
+    const db: any = {from: () => {
+      const chain: any = {select:()=>chain, eq:()=>chain, not:()=>chain, update:()=>{writes++;return chain;},
+        then:(resolve:(v:unknown)=>void)=>resolve({data:[original],error:null}),
+        single:async()=> {
+          if (scenario==='lookup-error') return {data:null,error:{message:'read failed'}};
+          if (scenario==='archived' && tokenRead) return {data:null,error:null};
+          return {data:scenario==='changed-recipient' ? {...original,customer_email:'other@example.test'} : original,error:null};
+        }};
+      return chain;
+    }};
+    await processPreviewReminders(db,undefined,{
+      getActivePreviewToken:async orderId=>{tokenRead=true;return {token:'synthetic',orderId,
+        orderRowId:scenario==='replacement-link'?2:undefined,expiresAt:'2999-01-01T00:00:00Z'};},
+      sendD2CPreviewEmail:async()=>{sends++;return {success:true};},
+    });
+    assert.deepEqual([sends,writes],[0,0],scenario);
+  }
+  ok('stale reminders cannot send or update a replacement book');
   ok('reminders: 3 buckets x d2c/amazon x marked/unmarked (marked: 0 sends, 0 state writes; unmarked: exactly one send + state)');
 
   // 3. print-submitted -> real handler with injected fake senders.
@@ -174,6 +221,15 @@ async function main() {
   const previewRoute = await import('../src/app/api/notifications/preview/amazon/route');
   for (const platform of ['d2c', 'amazon']) for (const isMarked of [true, false]) {
     reset(); tables.orders = [order({ orderId: 'GUARD-PR', platform, amazon_order_id: platform === 'amazon' ? AMAZON_ID : null, product_info: isMarked ? marked : unmarked })];
+    tables.preview_tokens = [{order_id:'GUARD-PR', token:'synthetic-token', expires_at:new Date(Date.now()+60_000).toISOString()}];
+    if (!isMarked) {
+      const stale = await previewRoute.POST(new NextRequest('https://api.example.test/api/notifications/preview/amazon', {
+        method:'POST', body:JSON.stringify({orderId:'GUARD-PR',token:'obsolete'}),
+      }));
+      assert.equal(stale.status,409);
+      assert.equal(resendCalls + amazonCalls,0);
+      assert.equal((tables.notification_logs ?? []).length,0);
+    }
     const response = await previewRoute.POST(new NextRequest('https://api.example.test/api/notifications/preview/amazon', { method: 'POST',
       headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId: 'GUARD-PR', token: 'synthetic-token', reminderType: 'reminder-day-1' }) }));
     const body = await response.json();
@@ -192,6 +248,74 @@ async function main() {
     if (isMarked) { assert.equal(body.notification.attempted, false); assert.equal(body.notification.skipped, true); assert.equal(resendCalls + amazonCalls, 0); }
     else { assert.equal(body.notification.attempted, true); assert.ok(resendCalls + amazonCalls >= 1); }
   }
+  // A failed per-book send must stay failed after a sibling succeeds and the
+  // admin reloads. Exercise the actual Amazon writer and order detail reader.
+  const log = tables.notification_logs?.[0];
+  assert.equal(log?.recipient, 'amazon:' + AMAZON_ID);
+  assert.equal(log?.order_id, 'GUARD-FA');
+  assert.equal(log.status, 'failed');
+  assert.equal(log.preview_token_id, tables.preview_tokens[0].id);
+  const created = new Date(Date.now() - 30_000).toISOString();
+  assert.equal(tables.preview_tokens[0].order_row_id, 1);
+  tables.preview_tokens[0].created_at = created;
+  tables.notification_logs.unshift(
+    {...log, status:'sent', order_id:AMAZON_ID},
+    {...log, status:'sent', order_id:'GUARD-B'},
+    {...log, status:'sent', preview_token_id:99, created_at:new Date().toISOString()},
+    {...log, status:'sent', preview_token_id:null, created_at:'2020-01-01T00:00:00Z'},
+  );
+  const detail = await import('../src/app/api/orders/[orderId]/route');
+  const reload = async () => {
+    const response = await detail.GET(new NextRequest('https://api.example.test/api/orders/GUARD-FA'),
+      { params: Promise.resolve({orderId:'GUARD-FA'}) } as any);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    return result.previewLookupFailed ? 'lookup_failed' : result.customerPreview.notification.status;
+  };
+  assert.equal(await reload(), 'failed');
+  tables.orders[0].preview_reminder_sent = 'reminder-day-1';
+  assert.equal(await reload(), 'unverified');
+  tables.orders[0].preview_reminder_sent = null;
+  tables.notification_logs.pop();
+  assert.equal(await reload(), 'unverified');
+  tables.orders[0].platform = 'd2c';
+  tables.notification_logs = [];
+  const email = {to:'p@example.test', orderId:'GUARD-FA', previewUrl:'https://x.example.test/a'};
+  await d2c.sendD2COrderConfirmationEmail({...email, displayOrderId:'D-1'});
+  assert.equal(await reload(), 'unverified', 'a confirmation cannot prove preview delivery');
+  await d2c.sendD2CPreviewEmail({...email, reminderType:'initial', previewTokenId:tables.preview_tokens[0].id});
+  tables.notification_logs.unshift({...log,notification_type:'email',error_message:'emailType=d2c_preview_reminder; failed'});
+  assert.equal(await reload(), 'sent', 'a failed reminder cannot undo initial delivery');
+  tokenReadFailed = true;
+  assert.equal(await reload(), 'lookup_failed');
+  const { ensureActivePreviewToken } = await import('../src/lib/preview-tokens');
+  await assert.rejects(ensureActivePreviewToken('GUARD-FA',1), /lookup failed/);
+  tokenReadFailed = false;
+  assert.equal(tables.preview_tokens.length,1);
+  const originalOrder = {...tables.orders[0], platform:'d2c', customer_approval_status:null, workflow_step:'book_assembly_completed'};
+  reset();
+  tables.orders = [originalOrder];
+  replaceAfterIssuance = true;
+  const changed = await finalRoute.POST(new NextRequest('https://api.example.test/api/orders/GUARD-FA/final-approval', {
+    method:'POST', body:JSON.stringify({reviewer:'synthetic'}),
+  }), {params:Promise.resolve({orderId:'GUARD-FA'})} as any);
+  assert.equal(tables.orders[0].id, 123);
+  assert.equal(changed.status, 409);
+  assert.equal(resendCalls + amazonCalls, 0);
+  replaceAfterIssuance = false;
+  const { authorizePreviewOrder } = await import('../src/lib/customer-preview-access');
+  const token = 'preview-example';
+  const expires_at = new Date(Date.now()+60000).toISOString();
+  tables.preview_tokens = [{order_id:'GUARD-FA',token,expires_at,order_row_id:1}];
+  assert.equal((await authorizePreviewOrder(token)).ok,false,'bound link cannot open the replacement');
+  tables.orders = [order({orderId:'BOOK-A',root_order_id:'SHARED'}),order({id:2,orderId:'BOOK-B',root_order_id:'SHARED'})];
+  tables.preview_tokens = [{order_id:'SHARED',token,expires_at}];
+  archiveDuringRead = true;
+  assert.equal((await authorizePreviewOrder(token)).ok,false,'expired root cannot open remaining sibling');
+  assert.equal(archiveDuringRead,false);
+  ok('replacement between token issuance and delivery stops notification');
+  ok('D2C preview delivery, reminder failure and unavailable token storage');
+  ok('per-book preview status excludes sibling and prior-preview notifications');
   ok('final-approval route: marked -> not attempted, skipped, no transport; unmarked -> attempted and transport reached');
 }
 

@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "7fdc8a5ff1f2beae9356bde0f93cc10e1d09effab38af323be8640c1823fbfcd",
+  "sourceSnapshotSha256": "f07f23024a917cb0e180fd07ba9c97ab9a5b50e30baf7042f5121c590afab9a9",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -98,6 +98,7 @@
     "back-end/src/app/api/admin/workflow-jobs/watchdog/route.ts",
     "back-end/src/app/api/admin/workflow-test-print/route.ts",
     "back-end/src/app/api/auth/request-code/route.ts",
+    "back-end/src/app/api/auth/sign-in/route.ts",
     "back-end/src/app/api/auth/sign-out/route.ts",
     "back-end/src/app/api/auth/verify-code/route.ts",
     "back-end/src/app/api/cron/health-monitor/route.ts",
@@ -224,6 +225,7 @@
     "back-end/wrangler.toml",
     "database/20261115230112_admin_workflow_test_print_hold.sql",
     "database/20261115232824_admin_workflow_test_release_scope.sql",
+    "docs/admin-password-sign-in.md",
     "docs/implementation-plans/final-book-revisions-20261117.md",
     "docs/implementation-plans/final-book-revisions-validation-20261118.md",
     "docs/implementation-plans/updated-test-book-copy-20261118.md",
@@ -350,7 +352,7 @@
     {
       "path": ".github/workflows/check-production-build.yml",
       "kind": "source",
-      "sha256": "ab287df810d0c98db0cfb793eb389889c744f4d5a271d8709c4e0903f14f94d6"
+      "sha256": "9e145ab0fa7b316d5ecbd6fb92bf7bb46558206925e7bd5481f56ba1edec808d"
     },
     {
       "path": ".github/workflows/check-workflow-export-secrets.yml",
@@ -610,7 +612,7 @@
     {
       "path": "back-end/scripts/security-public-routes.mts",
       "kind": "source",
-      "sha256": "9c690b96e32b9363a726e22dc31387d85b4378db627071720d36bdea1c18c8cc"
+      "sha256": "c1422d0be64f6f7b48bddd8e53a21817bcb48b1f43ff88d591f6e33a6156738c"
     },
     {
       "path": "back-end/scripts/serve-admin-workflow-ui.ts",
@@ -640,7 +642,7 @@
     {
       "path": "back-end/scripts/test-admin-auth.ts",
       "kind": "source",
-      "sha256": "8d86878f56bf5211d0799c5a72d1dad686c9905e4838c0601930eb86630cdc7b"
+      "sha256": "0066f369a49b19ab6b9fc7cc2785b6d090febf58e5092bd0123741c3656918c0"
     },
     {
       "path": "back-end/scripts/test-admin-login.ts",
@@ -650,7 +652,7 @@
     {
       "path": "back-end/scripts/test-admin-managed-auth.ts",
       "kind": "source",
-      "sha256": "3f3e5dda880f1440de94222397a3008f8e8db7ba050bd0d71daf07d9dc7a0afd"
+      "sha256": "33c3ff8975949643c2e86ced296e7f609a7a96a839dfaf26e80728a338c30bad"
     },
     {
       "path": "back-end/scripts/test-admin-workflow-csv.ts",
@@ -710,7 +712,7 @@
     {
       "path": "back-end/scripts/test-compiled-pages-worker.ts",
       "kind": "source",
-      "sha256": "0f4670ba43b1d18824898fe5f108ec3382263303efdb2e9721cef60be1f5bbd4"
+      "sha256": "fe7808607f42225e249c32c12a1b410c4923f281a4f776db7601643236eccf85"
     },
     {
       "path": "back-end/scripts/test-csv-request-boundary.ts",
@@ -930,7 +932,7 @@
     {
       "path": "back-end/scripts/test-message-safety-guard.ts",
       "kind": "source",
-      "sha256": "7dce37399bbf70bb1849924e31c25be95bc540f895b11b72843a42f6e00bf440"
+      "sha256": "f72cb6926d4a9b049deca891e866af43ca7dcf25dc13a172d78e21f2ff8fe9eb"
     },
     {
       "path": "back-end/scripts/test-n8n-transport-worker.ts",
@@ -940,7 +942,7 @@
     {
       "path": "back-end/scripts/test-pages-access-boundary.ts",
       "kind": "source",
-      "sha256": "b35298123091de78dedeb16c59576f12bd1e8fc2a34c4364bd9a4930223f789b"
+      "sha256": "c26e173fa3b50de3e4aa65858b180b0e1f33c27bb7c8c5a0d5a71b86cf2a2ab8"
     },
     {
       "path": "back-end/scripts/test-pages-upload-identity.ts",
@@ -1170,7 +1172,12 @@
     {
       "path": "back-end/src/app/api/auth/request-code/route.ts",
       "kind": "source",
-      "sha256": "a51bf39fd585169f70e2ff586f3dc28864cf53763e8b65971d309cddb2041c3f"
+      "sha256": "b58bef48170f48ae98c33eea8e9c5ee31c610c79245fa4c2ad5c8a31c4b11379"
+    },
+    {
+      "path": "back-end/src/app/api/auth/sign-in/route.ts",
+      "kind": "source",
+      "sha256": "9b8f191465e88da818bd5c04f9368ba12e827f3220e589fd50e32c921c355220"
     },
     {
       "path": "back-end/src/app/api/auth/sign-out/route.ts",
@@ -1180,7 +1187,7 @@
     {
       "path": "back-end/src/app/api/auth/verify-code/route.ts",
       "kind": "source",
-      "sha256": "92ad346758330ba2ca168302e1e3d87d88b11fc8465cac301519b33267631019"
+      "sha256": "b58bef48170f48ae98c33eea8e9c5ee31c610c79245fa4c2ad5c8a31c4b11379"
     },
     {
       "path": "back-end/src/app/api/checkout/create/route.ts",
@@ -1285,7 +1292,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/final-approval/route.ts",
       "kind": "source",
-      "sha256": "4f0c2814e00a1c5fdaecf97bcc92b6b10bb32d7914a87b73958c8914429031c5"
+      "sha256": "5e4999bf6083a900532d06011c94926eff836742624298910b40a143a408a836"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/flag/route.ts",
@@ -1320,7 +1327,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/route.ts",
       "kind": "source",
-      "sha256": "cf56b1b2fb7e9fde0dd876be165ad3892a55b720185fbf23e6c0a3b08d88fb77"
+      "sha256": "4be9e951ed61bbd1081038058088870ba660fc100843bb92576aebd747367d65"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/trigger-book-assembly/route.ts",
@@ -1355,12 +1362,12 @@
     {
       "path": "back-end/src/components/orders/orders-queue.tsx",
       "kind": "source",
-      "sha256": "d0dbe9bac8abf9df0328e3034120ba69587040d1c4821fcedb2dd92f8eb4c1a2"
+      "sha256": "d5f6c44bb31dc266ae570286d57e5e6e82881fa0fc7a70cf109557066be5fe4d"
     },
     {
       "path": "back-end/src/components/orders/orders-table.tsx",
       "kind": "source",
-      "sha256": "c3f1c85e4d94be63a292edfc4a756e1b2870587c402fad125ce485eaa59aec66"
+      "sha256": "e84a1f1d51569394b5a2cbfef232f8b715cdc673dc10616c39ce20b37686a801"
     },
     {
       "path": "back-end/src/components/orders/review-queue.tsx",
@@ -1390,7 +1397,7 @@
     {
       "path": "back-end/src/components/stages/post-pdf-stage.tsx",
       "kind": "source",
-      "sha256": "fdec240cf2f76719339a06f76eaab2648f8244149a61ac93e7636ee19ceeade5"
+      "sha256": "95530c950c0c0f7bfa45d05c12bd8ec337ccc9ecdd24e953efa5d301d7d78864"
     },
     {
       "path": "back-end/src/components/stages/workflow-test-print-review.tsx",
@@ -1405,7 +1412,7 @@
     {
       "path": "back-end/src/components/ui/admin-sign-in.tsx",
       "kind": "source",
-      "sha256": "4b307cf9101cfbc520e9d8d2e76c98100f603b3d6ff171ddb33bf6d348c56410"
+      "sha256": "9189e97d21a937b85ecda0006cc80fc2a74f980440572efd552a6539373465dc"
     },
     {
       "path": "back-end/src/components/ui/admin-sign-out.tsx",
@@ -1425,7 +1432,7 @@
     {
       "path": "back-end/src/components/ui/navigation.tsx",
       "kind": "source",
-      "sha256": "e5368fbd5b2f82fde17c475533314b6a6668b7e592a0beaa0e62d2820625879f"
+      "sha256": "85496e47d405c580b92acccfb1a596cfe9d3ae628535acc52c25c736fb067b76"
     },
     {
       "path": "back-end/src/components/workflow/order-workflow-details.tsx",
@@ -1440,7 +1447,7 @@
     {
       "path": "back-end/src/lib/access-boundary.ts",
       "kind": "source",
-      "sha256": "08adcbc8744474b8db138674754dbc7e73ecfd49dd9cc418a0cd8a0f7e90f0ee"
+      "sha256": "cff4ef8a044fdc548b9372d005dd57542b244aaff9e0a27e636ebeccf14c446a"
     },
     {
       "path": "back-end/src/lib/admin-auth-policy.ts",
@@ -1465,7 +1472,7 @@
     {
       "path": "back-end/src/lib/admin-signin-http.ts",
       "kind": "source",
-      "sha256": "917bcd18175a9283c84dabf240559ba3db938e1fe00880c26da8f11ebd45c85f"
+      "sha256": "af514ac85e8ede893571613ecdb6f6c39255d7530d962f2ceb47b035b26aead9"
     },
     {
       "path": "back-end/src/lib/admin-workflow-test.ts",
@@ -1895,7 +1902,7 @@
     {
       "path": "back-end/src/lib/supabase-client.ts",
       "kind": "source",
-      "sha256": "28b38869ab41c8834371def210ed060de4aadf2ff4d316d526c664b388cd4c4f"
+      "sha256": "8bb9697b57e9967dbe650811afcdb0afc0bbf177ad5628fe7bc08ba5c30492ac"
     },
     {
       "path": "back-end/src/lib/w0-manifest-builder.ts",
@@ -2000,7 +2007,7 @@
     {
       "path": "back-end/src/types/order.ts",
       "kind": "source",
-      "sha256": "3f47932152555160623609abafd1f08a6d9dfcef7954a8661d2293741021f692"
+      "sha256": "6a915cdb364a782f749dcfedf226f4c6cf030877a7debffc1fe0c1313391f2a8"
     },
     {
       "path": "back-end/tsconfig.gelato-admission-settlement.json",
@@ -2033,9 +2040,14 @@
       "sha256": "3d1b5fb7b4c34c8fa6d6f8924ca7f9cdfda6f8303b402e48e30ed7e9bea537f0"
     },
     {
+      "path": "docs/admin-password-sign-in.md",
+      "kind": "source",
+      "sha256": "1be862d67c0a6358ce3e480551b0bf707e0d31d245e9c2e64adcaf83cdeb7cfc"
+    },
+    {
       "path": "docs/admin-sign-in.md",
       "kind": "evidence",
-      "sha256": "f0db70dc3147bc13d59aa013cfcdfe93339c8ac6e3281733212755b1ea4966bb"
+      "sha256": "754a8aa5ab82ca363818ef181a8bdab9c80f1c9ddc02821c9541aa854e4fe187"
     },
     {
       "path": "docs/admin-workflow-recovery.md",
@@ -2300,7 +2312,7 @@
     {
       "path": "docs/security/book-layout-source-evidence-2026-10-30/verify.py",
       "kind": "evidence",
-      "sha256": "8b218cbb2c186fd41ff2c84bb1a7c2f45add38769429439006581a65ce331942"
+      "sha256": "cf4458b85389b2e3468b89d3403bba39c4b4fe932a6341e41db677667cb4075d"
     },
     {
       "path": "docs/security/lhl-cron-source-evidence-2026-10-23/manifest.json",

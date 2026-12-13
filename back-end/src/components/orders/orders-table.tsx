@@ -9,17 +9,17 @@ import { SiblingCountBadge } from '@/components/ui/sibling-count-badge';
 import { formatDate } from '@/lib/utils';
 import { getActiveStageFlagCount } from '@/lib/review-state';
 import { DisplayStatus } from '@/constants/statuses';
-import { Search, Trash2 } from 'lucide-react';
+import { Search, Archive, Loader2 } from 'lucide-react';
 
 interface OrdersTableProps {
   orders: OrderListItem[];
   toolbarActions: ReactNode;
   onOrderClick: (orderId: string) => void;
-  // Purpose: allow the parent page to archive from the table row.
-  onArchiveOrder?: (orderId: string) => void;
+  archiving?: ReadonlySet<string>;
+  onArchiveOrder?: (order: OrderListItem) => void;
 }
 
-export function OrdersTable({ orders, onOrderClick, onArchiveOrder, toolbarActions }: OrdersTableProps) {
+export function OrdersTable({ orders, onOrderClick, onArchiveOrder, archiving, toolbarActions }: OrdersTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DisplayStatus>('all');
   const [platformFilter, setPlatformFilter] = useState('all');
@@ -127,11 +127,15 @@ export function OrdersTable({ orders, onOrderClick, onArchiveOrder, toolbarActio
                 {flagCount > 0 && <FlaggedBadge count={flagCount} />}
               </div>
               <div className="admin-order-date text-sm text-gray-600">{formatDate(order.orderDate)}</div>
-              {onArchiveOrder && (
-                <button type="button" onClick={() => onArchiveOrder(order.orderId)}
+              {onArchiveOrder && order.archiveRowId && (
+                <button type="button" onClick={() => onArchiveOrder(order)}
+                  disabled={archiving?.has(order.orderId)} aria-busy={archiving?.has(order.orderId)}
                   className="admin-archive-button inline-flex h-11 w-11 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100"
-                  title="Archive" aria-label={'Archive order ' + order.orderId}>
-                  <Trash2 size={16} aria-hidden="true" />
+                  title={archiving?.has(order.orderId) ? 'Archiving…' : 'Archive'}
+                  aria-label={(archiving?.has(order.orderId) ? 'Archiving order ' : 'Archive order ') + order.orderId}>
+                  {archiving?.has(order.orderId)
+                    ? <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                    : <Archive size={16} aria-hidden="true" />}
                 </button>
               )}
             </div>

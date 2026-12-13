@@ -69,7 +69,7 @@ async function main() {
         const url = new URL(request.url);
         if(url.origin==='https://compiled-worker-db.example.test'&&url.pathname.startsWith('/auth/v1/')){
           if(url.pathname==='/auth/v1/user'){managedReads++;assert.equal(request.headers.get('authorization'),'Bearer '+managedToken);return WorkerResponse.json(managedUser);}
-          if(url.pathname==='/auth/v1/verify')return WorkerResponse.json(managedSession);
+          if(url.pathname==='/auth/v1/token'&&url.searchParams.get('grant_type')==='password')return WorkerResponse.json(managedSession);
           if(url.pathname==='/auth/v1/token'){managedRefreshes++;assert.equal(url.search,'?grant_type=refresh_token');return WorkerResponse.json(managedSession);}
           if(url.pathname==='/auth/v1/logout'){assert.equal(url.search,'?scope=local');return new WorkerResponse(null,{status:204});}
           throw Error('Unexpected compiled Auth transport');
@@ -171,8 +171,16 @@ async function main() {
       const redirect = await compiledFetch(origin + '/orders', { headers: nav });
       assert.equal(redirect.status, 303);
       assert.equal(new URL(redirect.headers.get('location')!).pathname, '/login');
-      const signInPage=await compiledFetch(origin+'/login?returnTo=%2Fadmin%2Fcsv-upload',{headers:nav});assert.equal(signInPage.status,200);const loginHtml=await signInPage.text();assert.match(loginHtml,/Loading sign-in/);assert.match(loginHtml,/<form[^>]*method="post"/);assert.match(loginHtml,/disabled=""/);assert.equal(signInPage.headers.get('referrer-policy'),'no-referrer');
-      const verified=await compiledFetch(origin+'/api/auth/verify-code',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({email:managedUser.email,token:'123456',remember:true,returnTo:'/admin/csv-upload'})});
+      const signInPage=await compiledFetch(origin+'/login?returnTo=%2Fadmin%2Fcsv-upload',{headers:nav});assert.equal(signInPage.status,200);const loginHtml=await signInPage.text();assert.match(loginHtml,/Loading sign-in/);
+      assert.match(loginHtml,/name="username"/);
+      assert.match(loginHtml,/type="password"/);
+      assert.doesNotMatch(loginHtml,/one-time-code|Email me a code/);
+      for(const route of ['request-code','verify-code']) {
+        const retired=await compiledFetch(origin+'/api/auth/'+route,{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{}'});
+        assert.equal(retired.status,410);
+      }
+      assert.match(loginHtml,/<form[^>]*method="post"/);assert.match(loginHtml,/disabled=""/);assert.equal(signInPage.headers.get('referrer-policy'),'no-referrer');
+      const verified=await compiledFetch(origin+'/api/auth/sign-in',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({username:managedUser.email,password:'synthetic-password',remember:true,returnTo:'/admin/csv-upload'})});
       assert.equal(verified.status,200,await verified.clone().text());assert.deepEqual(await verified.json(),{authenticated:true,redirectTo:'/admin/csv-upload'});
       const sessionCookies=verified.headers.getSetCookie().filter(value=>!value.includes('Max-Age=0'));assert(sessionCookies.some(value=>value.startsWith('__Host-lhl-admin.2=')));
       const signedInHeaders={cookie:sessionCookies.map(value=>value.split(';')[0]).join('; '),referer:origin+'/login'};
@@ -233,7 +241,13 @@ async function main() {
       });
       assert.equal(page.status, 200, await page.clone().text());
       assert.match(page.headers.get('content-type')!, /text\/html/);
-      assert.match(await page.text(), /Orders|Loading orders/);
+      const ordersHtml = await page.text();
+      assert.match(ordersHtml, /Orders|Loading orders/);
+      // Pages serves /_next/static directly. A root-level logo worked in next start
+      // but went through the production Worker and returned 404 after sign-in.
+      const mark = ordersHtml.match(/<img\b[^>]*\bsrc="(\/_next\/static\/media\/lhl-admin-mark\.[\w-]+\.webp)"/)?.[1];
+      assert.ok(mark, 'Admin logo must use the packaged static media route');
+      assert.deepEqual(await readFile(packageRoot + mark), await readFile('public/lhl-admin-mark.webp'));
       // All requests travel through the actual compiled middleware and route handlers.
       for (const [path, limit, headers] of [
         ['/api/preview/generate', PUBLIC_BODY_LIMITS.preview, {}],

@@ -11,7 +11,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getActivePreviewToken as realGetActivePreviewToken } from '@/lib/preview-tokens';
 import { sendAmazonPreviewMessage as realSendAmazonPreviewMessage, getAmazonOrderIdForMessaging } from '@/lib/notifications/amazon-message-center';
 import { sendD2CPreviewEmail as realSendD2CPreviewEmail } from '@/lib/notifications/d2c-email';
-import { updateOrderInSupabase as realUpdateOrderInSupabase } from '@/lib/supabase-client';
 import { isOvernightTestOrder, OVERNIGHT_TEST_SKIP_REASON } from '@/lib/messaging/test-order-guard';
 
 const REMINDER_HOURS_DAY_1 = 24;
@@ -48,7 +47,6 @@ export interface PreviewReminderDependencies {
   getActivePreviewToken: typeof realGetActivePreviewToken;
   sendAmazonPreviewMessage: typeof realSendAmazonPreviewMessage;
   sendD2CPreviewEmail: typeof realSendD2CPreviewEmail;
-  updateOrderInSupabase: typeof realUpdateOrderInSupabase;
 }
 
 export async function processPreviewReminders(
@@ -59,7 +57,6 @@ export async function processPreviewReminders(
   const getActivePreviewToken = dependencies.getActivePreviewToken ?? realGetActivePreviewToken;
   const sendAmazonPreviewMessage = dependencies.sendAmazonPreviewMessage ?? realSendAmazonPreviewMessage;
   const sendD2CPreviewEmail = dependencies.sendD2CPreviewEmail ?? realSendD2CPreviewEmail;
-  const updateOrderInSupabase = dependencies.updateOrderInSupabase ?? realUpdateOrderInSupabase;
   const hoursFromEnv = parseInt(String(process.env.PREVIEW_AUTO_APPROVAL_HOURS || '72'), 10);
   const effectiveHours = Number.isFinite(options?.autoApprovalHours)
     ? options!.autoApprovalHours!
@@ -113,7 +110,7 @@ export async function processPreviewReminders(
     (process.env.CUSTOMER_SITE_URL ?? '').replace(/\/+$/, '') ||
     (isProduction ? 'https://littleherolabs.com' : 'http://localhost:4321');
 
-  const platform = (row: (typeof orders)[number]) => (row.platform ?? 'amazon') as string;
+  const platform = (row: Pick<(typeof orders)[number], 'platform'>) => (row.platform ?? 'amazon') as string;
   const isD2C = (r: (typeof orders)[number]) => platform(r) === 'd2c';
 
   for (const row of orders) {
@@ -126,21 +123,6 @@ export async function processPreviewReminders(
     if (isOvernightTestOrder(row)) {
       result.skipped += 1;
       addSkipReason(OVERNIGHT_TEST_SKIP_REASON);
-      continue;
-    }
-
-    // Purpose: never send reminders for already-approved orders (guards against stale rows or race conditions).
-    const latest = await supabase
-      .from('orders')
-      .select('customer_approval_status, customer_approval_approved_at')
-      .eq('id', row.id)
-      .single();
-    if (
-      latest.data &&
-      (latest.data.customer_approval_status !== 'pending' || latest.data.customer_approval_approved_at)
-    ) {
-      result.skipped += 1;
-      addSkipReason('already_approved');
       continue;
     }
 
@@ -160,6 +142,39 @@ export async function processPreviewReminders(
       continue;
     }
 
+    // Resolve the link first. An archive and reimport can reuse the book ID
+    // but cannot reuse the row we selected for this reminder.
+    const latest = await supabase.from('orders')
+      .select('id, orderId, amazon_order_id, product_info, platform, customer_email, customer_approval_status, customer_approval_approved_at, customer_approval_requested_at, preview_reminder_sent')
+      .eq('id', row.id).single();
+    const current = latest.data;
+    if (latest.error) {
+      result.errors.push(`Order ${orderId}: could not recheck reminder eligibility`);
+      continue;
+    }
+    if (!current || current.id !== row.id || getOrderId(current) !== orderId ||
+        token.orderId !== orderId || (token.orderRowId != null && token.orderRowId !== row.id) ||
+        current.customer_approval_requested_at !== requestedAt ||
+        (current.preview_reminder_sent ?? null) !== sent || isOvernightTestOrder(current) ||
+        platform(current) !== platform(row) || current.customer_email !== row.customer_email ||
+        getAmazonOrderIdForMessaging(current) !== amazonOrderId) {
+      result.skipped += 1;
+      addSkipReason('order_changed');
+      continue;
+    }
+    if (current.customer_approval_status !== 'pending' || current.customer_approval_approved_at) {
+      result.skipped += 1;
+      addSkipReason('already_approved');
+      continue;
+    }
+    const recordSent = async (kind: 'auto-approval' | 'reminder-day-1' | 'reminder-day-2') => {
+      const { data, error } = await supabase.from('orders')
+        .update({ preview_reminder_sent: kind, updated_at: new Date().toISOString() })
+        .eq('id', row.id).eq('customer_approval_status', 'pending')
+        .eq('customer_approval_requested_at', requestedAt).select('id').single();
+      if (error || data?.id !== row.id) throw new Error('Reminder sent but order state could not be confirmed');
+    };
+
     const previewUrl = `${customerSiteUrl}/approve/${token.token}`;
     const revisionsRemaining = customerRevisionsRemaining(row.revision_count ?? 0);
 
@@ -172,6 +187,7 @@ export async function processPreviewReminders(
             continue;
           }
           const response = await sendD2CPreviewEmail({
+            previewTokenId: token.id,
             to: row.customer_email.trim(),
             previewUrl,
             childName,
@@ -180,10 +196,7 @@ export async function processPreviewReminders(
           });
           if (response.success) {
             result.sent += 1;
-            await updateOrderInSupabase(orderId, {
-              preview_reminder_sent: 'auto-approval',
-              updated_at: new Date().toISOString(),
-            });
+            await recordSent('auto-approval');
           } else {
             result.errors.push(`Order ${orderId} auto-approval email: ${response.error}`);
           }
@@ -197,10 +210,7 @@ export async function processPreviewReminders(
           });
           if (response.success) {
             result.sent += 1;
-            await updateOrderInSupabase(orderId, {
-              preview_reminder_sent: 'auto-approval',
-              updated_at: new Date().toISOString(),
-            });
+            await recordSent('auto-approval');
           } else {
             result.errors.push(`Order ${orderId} auto-approval message: ${response.error}`);
           }
@@ -216,6 +226,7 @@ export async function processPreviewReminders(
             continue;
           }
           const response = await sendD2CPreviewEmail({
+            previewTokenId: token.id,
             to: row.customer_email.trim(),
             previewUrl,
             childName,
@@ -224,10 +235,7 @@ export async function processPreviewReminders(
           });
           if (response.success) {
             result.sent += 1;
-            await updateOrderInSupabase(orderId, {
-              preview_reminder_sent: 'reminder-day-2',
-              updated_at: new Date().toISOString(),
-            });
+            await recordSent('reminder-day-2');
           } else {
             result.errors.push(`Order ${orderId} reminder-day-2 email: ${response.error}`);
           }
@@ -241,10 +249,7 @@ export async function processPreviewReminders(
           });
           if (response.success) {
             result.sent += 1;
-            await updateOrderInSupabase(orderId, {
-              preview_reminder_sent: 'reminder-day-2',
-              updated_at: new Date().toISOString(),
-            });
+            await recordSent('reminder-day-2');
           } else {
             result.errors.push(`Order ${orderId} reminder-day-2: ${response.error}`);
           }
@@ -260,6 +265,7 @@ export async function processPreviewReminders(
             continue;
           }
           const response = await sendD2CPreviewEmail({
+            previewTokenId: token.id,
             to: row.customer_email.trim(),
             previewUrl,
             childName,
@@ -268,10 +274,7 @@ export async function processPreviewReminders(
           });
           if (response.success) {
             result.sent += 1;
-            await updateOrderInSupabase(orderId, {
-              preview_reminder_sent: 'reminder-day-1',
-              updated_at: new Date().toISOString(),
-            });
+            await recordSent('reminder-day-1');
           } else {
             result.errors.push(`Order ${orderId} reminder-day-1 email: ${response.error}`);
           }
@@ -285,10 +288,7 @@ export async function processPreviewReminders(
           });
           if (response.success) {
             result.sent += 1;
-            await updateOrderInSupabase(orderId, {
-              preview_reminder_sent: 'reminder-day-1',
-              updated_at: new Date().toISOString(),
-            });
+            await recordSent('reminder-day-1');
           } else {
             result.errors.push(`Order ${orderId} reminder-day-1: ${response.error}`);
           }

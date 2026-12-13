@@ -1,6 +1,7 @@
+import { requireAdminAuth } from '@/lib/admin-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { archiveOrderById, ArchiveReason } from '@/lib/order-lifecycle';
+import { archiveOrderById, ArchiveConflict, isArchiveRowId } from '@/lib/order-lifecycle';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
  * 
  * Archives a single order, moving it from orders to archived_orders table.
  * 
- * Body: { reason?: string } - Optional reason text (defaults to 'manual')
+ * Body: { rowId: number } - The active row selected in the queue
  * 
  * Returns: { success: true, orderId: string, archivedAt: string }
  */
@@ -20,20 +21,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
-  // Auth check: same-origin or admin domain
-  const origin = request.headers.get('origin');
-  const referer = request.headers.get('referer');
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || '';
-  const isSameOrigin = !origin ||
-                       origin?.includes(siteUrl) ||
-                       referer?.includes(siteUrl) ||
-                       origin?.includes('littleherolabs.com') ||
-                       referer?.includes('littleherolabs.com');
-
-  if (!isSameOrigin) {
-    console.error('[Archive Order] Unauthorized request:', { origin, referer });
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const auth = await requireAdminAuth(request);
+  if (!auth.ok) return auth.response;
 
   if (!supabaseUrl || !supabaseKey) {
     return NextResponse.json(
@@ -48,38 +37,20 @@ export async function POST(
     return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
   }
 
-  // Parse request body for optional reason
-  let reason: ArchiveReason = 'manual';
-  try {
-    const body = await request.json().catch(() => ({}));
-    if (body.reason && ['manual', 'auto_delivered', 'auto_cancelled'].includes(body.reason)) {
-      reason = body.reason;
-    }
-  } catch {
-    // Use default reason
+  const body = await request.json().catch(() => null);
+  const rowId = body?.rowId;
+  if (!isArchiveRowId(rowId)) {
+    return NextResponse.json({ error: 'Refresh orders before archiving.' }, { status: 409 });
   }
-
-  console.log('[Archive Order] Archiving order:', { orderId, reason });
-
   const supabase = createClient(supabaseUrl, supabaseKey);
-
   try {
-    await archiveOrderById(supabase, orderId, reason);
-
-    const archivedAt = new Date().toISOString();
-    console.log('[Archive Order] Successfully archived:', { orderId, archivedAt });
-
-    return NextResponse.json({
-      success: true,
-      orderId,
-      archivedAt,
-      message: `Order ${orderId} archived successfully`,
-    });
-  } catch (error: any) {
+    const { archivedAt } = await archiveOrderById(supabase, orderId, rowId, 'manual', auth.actor);
+    return NextResponse.json({ success: true, orderId, rowId, archivedAt });
+  } catch (error) {
+    if (error instanceof ArchiveConflict) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     console.error('[Archive Order] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to archive order', details: error.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Archive could not be confirmed. Refresh orders to check.' }, { status: 500 });
   }
 }

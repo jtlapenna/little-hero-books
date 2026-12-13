@@ -1,4 +1,4 @@
-/** Actual OTP handlers, official SDK and shared authority under synthetic closed transports. */
+/** Actual password handlers, official SDK and shared authority under synthetic closed transports. */
 import assert from 'node:assert/strict';
 import { SignJWT } from 'jose';
 import { requireAdminAuth } from '../src/lib/admin-auth';
@@ -22,13 +22,12 @@ async function main() {
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
     assert.equal(url.origin, provider, 'all live transports forbidden'); calls.push(url.pathname + url.search);
-    if (url.pathname === '/auth/v1/otp') {
-      const body = await request.json(); assert.equal(body.email, email); assert.equal(body.create_user, false);
-      return rateLimit ? Response.json({ msg: 'synthetic rate limit' }, { status: 429 }) : Response.json({});
-    }
-    if (url.pathname === '/auth/v1/verify') {
-      const body = await request.json(); assert.equal(body.type, 'email'); assert.equal(body.email, email);
-      return badVerify ? Response.json({ msg: 'synthetic invalid code' }, { status: 403 }) : Response.json({ ...session, user: largeUser ? { ...user, user_metadata: { padding: 'x'.repeat(9000) } } : user });
+    if (url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'password') {
+      const body = await request.json();
+      assert.equal(body.email, email);
+      assert.equal(body.password, 'synthetic password with trailing space ');
+      if (rateLimit) return Response.json({ msg: 'synthetic rate limit' }, { status: 429 });
+      return badVerify ? Response.json({ msg: 'invalid credentials' }, { status: 400 }) : Response.json({ ...session, user: largeUser ? { ...user, user_metadata: { padding: 'x'.repeat(9000) } } : user });
     }
     if (url.pathname === '/auth/v1/user') { assert.equal(request.headers.get('authorization'), 'Bearer ' + token); return Response.json(badUser ? { ...user, email: 'outsider@example.test' } : user); }
     if (url.pathname === '/auth/v1/token') { assert.equal(url.search, '?grant_type=refresh_token'); assert.equal((await request.json()).refresh_token, session.refresh_token); return failRefresh ? Response.json({ msg: 'invalid refresh token', error_code: 'refresh_token_not_found' }, { status: 400 }) : Response.json(session); }
@@ -36,7 +35,7 @@ async function main() {
     throw Error('Unexpected transport ' + request.url);
   };
   const post = (action: string, body: unknown, headers: Record<string, string> = {}) => new Request(origin + '/api/auth/' + action, { method: 'POST', headers: { origin, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
-  const requestCode = createAdminSignInHandler('request'), verifyCode = createAdminSignInHandler('verify'), logout = createAdminSignInHandler('logout');
+  const signIn = createAdminSignInHandler('password'), logout = createAdminSignInHandler('logout');
   const jarFrom = (response: Response) => response.headers.getSetCookie().filter(value => !value.includes('Max-Age=0')).map(value => value.split(';')[0]).join('; ');
   try {
     const result = await requireAdminAuth(new Request(origin + '/orders', { headers: { cookie } }));
@@ -58,15 +57,27 @@ async function main() {
       const auth = await requireAdminAuth(new Request(origin + '/api/admin/session', { headers: { cookie, ...headers } }), { protectReadActions: true }); assert.equal(auth.ok, allowed, JSON.stringify(headers));
     }
     const noOrigin = await requireAdminAuth(new Request(origin + '/api/orders', { method: 'POST', headers: { cookie, referer: origin + '/orders' } })); assert.equal(noOrigin.ok, false);
-    assert.equal((await requestCode(post('request-code', { email }))).status, 200);
+    const credentials = { username: ' Jeff ', password: 'synthetic password with trailing space ', remember: true };
     const beforeUnknown = calls.length;
-    assert.equal((await requestCode(post('request-code', { email: 'outsider@example.test' }))).status, 200); assert.equal(calls.length, beforeUnknown);
-    rateLimit = true; assert.equal((await requestCode(post('request-code', { email }))).status, 429); rateLimit = false;
-    for (const [headers, status] of [[{ origin: 'null' }, 403], [{ origin: 'https://evil.test' }, 403], [{ 'sec-fetch-site': 'cross-site' }, 403], [{ 'Content-Type': 'text/plain' }, 415]] as [Record<string,string>, number][]) assert.equal((await requestCode(post('request-code', { email }, headers))).status, status);
-    assert.equal((await requestCode(new Request(origin + '/api/auth/request-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }))).status, 403);
-    assert.equal((await requestCode(post('request-code', { email, junk: 'x'.repeat(5000) }))).status, 413);
+    const unknown = await signIn(post('sign-in', { ...credentials, username: 'outsider' }));
+    assert.equal(unknown.status, 401);
+    assert.equal(calls.length, beforeUnknown);
+    Object.assign(process.env, { ADMIN_ALLOWED_EMAILS: email + ',jeff@other.example.test' });
+    assert.equal((await signIn(post('sign-in', credentials))).status, 401);
+    assert.equal(calls.length, beforeUnknown);
+    process.env.ADMIN_ALLOWED_EMAILS = email;
+    rateLimit = true;
+    const limited = await signIn(post('sign-in', credentials));
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get('Retry-After'), '60');
+    rateLimit = false;
+    for (const [headers, status] of [[{ origin: 'null' }, 403], [{ origin: 'https://evil.test' }, 403], [{ 'sec-fetch-site': 'cross-site' }, 403], [{ 'Content-Type': 'text/plain' }, 415]] as [Record<string,string>, number][]) {
+      assert.equal((await signIn(post('sign-in', credentials, headers))).status, status);
+    }
+    assert.equal((await signIn(new Request(origin + '/api/auth/sign-in', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials) }))).status, 403);
+    assert.equal((await signIn(post('sign-in', { ...credentials, password: 'x'.repeat(5000) }))).status, 413);
     for (const remember of [true, false]) {
-      const response = await verifyCode(post('verify-code', { email, token: '123456', remember, returnTo: '/orders' }));
+      const response = await signIn(post('sign-in', { ...credentials, remember, returnTo: '/orders' }));
       assert.equal(response.status, 200, await response.clone().text()); assert.deepEqual(await response.json(), { authenticated: true, redirectTo: '/orders' });
       const authCookies = response.headers.getSetCookie().filter(value => value.startsWith('__Host-lhl-admin=') || value.startsWith('__Host-lhl-admin-remember='));
       assert(authCookies.length >= 2);
@@ -89,18 +100,20 @@ async function main() {
       for (const value of values) if (!value.includes('Max-Age=0')) assert.equal(value.includes('Max-Age=2592000'), remember);
     }
     largeUser = true;
-    const chunked = await verifyCode(post('verify-code', { email, token: '123456', remember: true }));
+    const chunked = await signIn(post('sign-in', { ...credentials, remember: true }));
     assert.equal(chunked.status, 200); const chunkJar = jarFrom(chunked); assert.match(chunkJar, /__Host-lhl-admin\.2=/);
     const cleaned = await logout(post('sign-out', {}, { cookie: chunkJar })); assert.equal(cleaned.status, 200); assert(cleaned.headers.getSetCookie().some(value => value.startsWith('__Host-lhl-admin.2=') && value.includes('Max-Age=0'))); largeUser = false;
-    badVerify = true; assert.equal((await verifyCode(post('verify-code', { email, token: '123456', remember: true }))).status, 400); badVerify = false;
-    badUser = true; assert.equal((await verifyCode(post('verify-code', { email, token: '123456', remember: true }))).status, 403); badUser = false;
-    assert.equal((await verifyCode(post('verify-code', { email, token: '123456', remember: true, returnTo: '//evil.test' }))).status, 400);
+    badVerify = true; const wrong = await signIn(post('sign-in', credentials)); assert.equal(wrong.status, 401); assert.deepEqual(await wrong.json(), await unknown.json());
+    assert.deepEqual(wrong.headers.getSetCookie(), unknown.headers.getSetCookie());
+    badVerify = false;
+    badUser = true; assert.equal((await signIn(post('sign-in', { ...credentials, remember: true }))).status, 401); badUser = false;
+    assert.equal((await signIn(post('sign-in', { ...credentials, remember: true, returnTo: '//evil.test' }))).status, 400);
     failRefresh = true;
     const failed = new Request(origin + '/orders', { headers: { cookie: '__Host-lhl-admin=' + encode({ ...session, expires_at: now - 60 }) } });
     assert.equal((await requireAdminAuth(failed)).ok, false); assert(applyManagedCookieUpdates(failed, new Response()).headers.getSetCookie().some(value => value.includes('Max-Age=0')));
-    process.env.ADMIN_SUPABASE_AUTH_ENABLED = 'false'; assert.equal((await requestCode(post('request-code', { email }))).status, 503);
+    process.env.ADMIN_SUPABASE_AUTH_ENABLED = 'false'; assert.equal((await signIn(post('sign-in', credentials))).status, 503);
     assert.equal((await logout(post('sign-out', {}, { cookie }))).status, 200);
-    console.log('Managed auth: actual SDK/OTP handlers, approved identity, Origin/Referer, duplicate denial, machine priority, 30-day/session cookie persistence, refresh forwarding, chunked logout, expired codes, provider failures and closed flag passed; zero live traffic');
+    console.log('Managed auth: actual SDK/password handlers, approved identity, Origin/Referer, duplicate denial, machine priority, 30-day/session cookie persistence, refresh forwarding, chunked logout, invalid credentials, provider failures and closed flag passed; zero live traffic');
   } finally { globalThis.fetch = originalFetch; for (const name of Object.keys(process.env)) if (!(name in originalEnv)) delete process.env[name]; Object.assign(process.env, originalEnv); }
 }
 void main().catch(error => { console.error(error); process.exitCode = 1; });

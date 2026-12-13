@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { OrdersTable } from '@/components/orders/orders-table';
@@ -11,7 +11,7 @@ import { DualStatusBadge } from '@/components/ui/dual-status-badge';
 import { SiblingCountBadge } from '@/components/ui/sibling-count-badge';
 import { formatDate } from '@/lib/utils';
 import { buildOrderListItem } from '@/lib/status-display';
-import { RefreshCw, Archive, ChevronDown, ChevronUp } from 'lucide-react';
+import { RefreshCw, Archive, Loader2, X, ChevronDown, ChevronUp } from 'lucide-react';
 
 export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'print' }) {
   const router = useRouter();
@@ -20,6 +20,24 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const inFlight = useRef(new Set<string>());
+  const archiveVersion = useRef(0);
+  const archiveReadPending = useRef(false);
+  const activeRead = useRef(0);
+  const [archiving, setArchiving] = useState<ReadonlySet<string>>(new Set());
+  const [notices, setNotices] = useState<Record<string, { error: boolean; text: string }>>({});
+  const dismiss = (id: string) => setNotices(current => {
+    const next = { ...current };
+    delete next[id];
+    return next;
+  });
+  useEffect(() => {
+    if (!Object.values(notices).some(notice => !notice.error)) return;
+    const timeout = window.setTimeout(() => {
+      setNotices(current => Object.fromEntries(Object.entries(current).filter(([, notice]) => notice.error)));
+    }, 5000);
+    return () => window.clearTimeout(timeout);
+  }, [notices]);
   const [archiveError, setArchiveError] = useState(false);
   const [selectedPhase, setSelectedPhase] = useState<OrderPhase | null>(null);
   const [showRecentlyDelivered, setShowRecentlyDelivered] = useState(false);
@@ -30,13 +48,14 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
 
   const mapOrderListItems = useCallback((data: Order[]): OrderListItem[] => {
     const orderListItems: OrderListItem[] = data
-      .map((order) => {
+      .map((order): OrderListItem => {
         try {
           return buildOrderListItem(order);
         } catch (error: unknown) {
           console.error(`[Orders Page] Failed to build order list item for ${order.orderId}:`, error);
           return {
             orderId: order.orderId || 'unknown',
+            archiveRowId: order.archiveRowId,
             platform: order.platform || 'amazon',
             rootOrderId: order.rootOrderId,
             isSibling: order.isSibling,
@@ -75,6 +94,7 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
   }, []);
 
   const fetchActiveOrders = useCallback(async (isRefresh = false) => {
+    const read = ++activeRead.current;
     if (isRefresh) {
       setRefreshing(true);
     } else {
@@ -87,19 +107,25 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
         throw new Error('Failed to fetch orders');
       }
       const data: Order[] = await response.json();
+      if (read !== activeRead.current) return;
       setOrders(mapOrderListItems(data));
       setLoadError(false);
       setHasLoaded(true);
     } catch (error) {
+      if (read !== activeRead.current) return;
       console.error('Error fetching orders:', error);
       setLoadError(true);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (read === activeRead.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [mapOrderListItems]);
 
   const fetchArchivedOrders = useCallback(async () => {
+    const version = archiveVersion.current;
+    archiveReadPending.current = true;
     setArchivedLoading(true);
 
     try {
@@ -113,14 +139,19 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
         (order) => order.lifecycle_status === 'archived'
       );
 
+      if (version !== archiveVersion.current) return;
       setArchivedOrders(archivedOnly);
       setArchivedLoaded(true);
       setArchiveError(false);
     } catch (error) {
+      if (version !== archiveVersion.current) return;
       console.error('Error fetching archived orders:', error);
       setArchiveError(true);
     } finally {
-      setArchivedLoading(false);
+      if (version === archiveVersion.current) {
+        archiveReadPending.current = false;
+        setArchivedLoading(false);
+      }
     }
   }, [mapOrderListItems]);
 
@@ -139,23 +170,48 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
     router.push('/orders/' + encodeURIComponent(orderId));
   };
 
-  const handleArchiveOrder = async (orderId: string) => {
+  const handleArchiveOrder = async (order: OrderListItem) => {
+    const { orderId, archiveRowId: rowId } = order;
+    if (inFlight.current.has(orderId)) return;
+    inFlight.current.add(orderId);
+    setArchiving(new Set(inFlight.current));
+    dismiss(orderId);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 20000);
+    let message = 'Could not confirm the archive. Refresh orders to check.';
     try {
-      const response = await fetch(`/api/admin/orders/${orderId}/archive`, {
+      const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/archive`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'manual' }),
+        signal: controller.signal,
+        body: JSON.stringify({ rowId }),
       });
-
-      if (!response.ok) {
-        throw new Error('Failed to archive order');
+      if (response.status === 401 || response.status === 403) {
+        message = 'Sign in again before archiving.';
       }
+      const result = await response.json();
+      if (response.status === 409 && typeof result?.error === 'string') message = result.error;
+      if (!response.ok || !rowId || result?.success !== true || !result.archivedAt ||
+          result.orderId !== orderId || result.rowId !== rowId) throw new Error(message);
 
-      console.log(`[Orders Page] Archived order ${orderId}`);
-      handleRefresh();
-    } catch (error) {
-      console.error('Error archiving order:', error);
-      alert('Failed to archive order. Please try again.');
+      // Ignore reads that began before this commit. A later import can reuse
+      // the book ID, so remove only the exact row that the server confirmed.
+      archiveVersion.current++;
+      setOrders(rows => rows.filter(row => row.archiveRowId !== rowId));
+      setArchivedOrders(rows => [
+        { ...order, lifecycle_status: 'archived', phase: OrderPhase.ARCHIVED },
+        ...rows.filter(row => row.orderId !== orderId),
+      ]);
+      // Reload canonical sibling counts and replace any interrupted refresh.
+      void fetchActiveOrders(true);
+      if (archiveReadPending.current) void fetchArchivedOrders();
+      setNotices(current => ({ ...current, [orderId]: { text: 'Archived', error: false } }));
+    } catch {
+      setNotices(current => ({ ...current, [orderId]: { text: message, error: true } }));
+    } finally {
+      window.clearTimeout(timer);
+      inFlight.current.delete(orderId);
+      setArchiving(new Set(inFlight.current));
     }
   };
 
@@ -166,6 +222,7 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
     (o) => o.lifecycle_status !== 'recently_delivered' && o.lifecycle_status !== 'archived'
   );
   const recentlyDeliveredOrders = ordersByPhase[OrderPhase.RECENTLY_DELIVERED] || [];
+  const liveBookIds = new Set(orders.map(order => order.orderId));
   const archivedPhaseOrders = archivedLoaded ? archivedOrders : [];
 
   const filteredOrders = activeOrders.filter((order) => {
@@ -195,7 +252,18 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
     <section aria-label="Order list">
         {loadError && <p role="alert" className="mb-4">Orders could not be refreshed. Showing the last loaded results. <button onClick={() => fetchActiveOrders(true)} className="underline">Retry refresh</button></p>}
         {archiveError && <p role="alert" className="mb-4">Archived orders could not be loaded. <button onClick={() => fetchArchivedOrders()} className="underline">Retry archived orders</button></p>}
+        <div className="fixed bottom-4 right-4 z-50 grid max-h-[40vh] w-[min(24rem,calc(100vw-2rem))] gap-2 overflow-auto">
+          {Object.entries(notices).map(([id, notice]) => (
+            <div key={id} role={notice.error ? 'alert' : 'status'}
+              className={`flex items-center justify-between gap-2 rounded-xl border bg-white pl-4 text-sm shadow-md ${notice.error ? 'border-red-200 text-red-800' : 'border-green-200 text-green-800'}`}>
+              <span className="py-2 [overflow-wrap:anywhere]"><strong>{id}</strong> · {notice.text}</span>
+              <button type="button" aria-label={'Dismiss message for ' + id} onClick={() => dismiss(id)}
+                className="grid h-11 w-11 shrink-0 place-items-center"><X size={16} aria-hidden /></button>
+            </div>
+          ))}
+        </div>
         <OrdersTable
+          archiving={archiving}
           orders={filteredOrders}
           onOrderClick={handleOrderClick}
           onArchiveOrder={handleArchiveOrder}
@@ -238,10 +306,10 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
                 {recentlyDeliveredOrders.map((order) => (
                   <div
                     key={order.orderId}
-                    className="flex items-center justify-between gap-2 px-4 py-3"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
                   >
-                    <Link href={'/orders/' + encodeURIComponent(order.orderId)} className="min-w-0 flex-1 rounded py-1 hover:underline">
-                      <div className="flex items-center space-x-2">
+                    <Link href={'/orders/' + encodeURIComponent(order.orderId)} className="min-w-0 flex-[1_1_11rem] rounded py-1 [overflow-wrap:anywhere] hover:underline">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-medium text-gray-900">
                           {order.firstName} {order.lastName}
                         </span>
@@ -255,14 +323,17 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
                         {formatDate(order.orderDate)}
                       </div>
                     </Link>
-                    <button
+                    {order.archiveRowId && <button
                       type="button"
-                      onClick={() => handleArchiveOrder(order.orderId)}
-                      className="ml-4 px-3 py-1 text-xs rounded border border-gray-300 text-gray-600 hover:bg-gray-100 flex items-center space-x-1"
+                      onClick={() => handleArchiveOrder(order)}
+                      aria-busy={archiving.has(order.orderId)}
+                      disabled={archiving.has(order.orderId)}
+                      className="ml-auto min-h-11 shrink-0 px-3 py-1 text-xs rounded border border-gray-300 text-gray-600 hover:bg-gray-100 flex items-center space-x-1"
                     >
-                      <Archive className="h-3 w-3" />
-                      <span>Archive</span>
-                    </button>
+                      {archiving.has(order.orderId)
+                        ? <><Loader2 size={15} className="animate-spin" aria-hidden /><span>Archiving…</span></>
+                        : <><Archive size={15} aria-hidden /><span>Archive</span></>}
+                    </button>}
                   </div>
                 ))}
               </div>
@@ -307,10 +378,15 @@ export default function OrdersQueue({ view }: { view: 'all' | 'customer' | 'prin
             )}
             {showArchived && archivedLoaded && archivedPhaseOrders.length > 0 && (
               <div className="mt-2 bg-white rounded-lg border border-gray-200 divide-y divide-gray-100">
-                {archivedPhaseOrders.map((order) => (
+                {archivedPhaseOrders.map(order => liveBookIds.has(order.orderId) ? (
+                  <div key={order.orderId} className="px-4 py-3 text-sm [overflow-wrap:anywhere]">
+                    {order.firstName} {order.lastName} ({order.orderId})
+                    <p className="text-xs text-gray-500">Earlier import · The active order uses this ID.</p>
+                  </div>
+                ) : (
                   <Link key={order.orderId} href={'/orders/' + encodeURIComponent(order.orderId)}
                     className="block px-4 py-3 [overflow-wrap:anywhere] hover:bg-gray-50">
-                    <div className="flex items-center space-x-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-gray-500">
                         {order.firstName} {order.lastName}
                       </span>
