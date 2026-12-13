@@ -1066,7 +1066,7 @@
     },
     {
       "parameters": {
-        "language": "javascript",
+        "language": "javaScript",
         "jsCode": "const input = $input.first().json;\nif (input.workflowSkipped === true) return [];\nif (!Array.isArray(input.poseScaleTasks)) throw new Error('W3 pose worklist missing from assembly input');\nif (input.poseScaleTasks.length === 0) return [{json:{hasPoseTask:false}}];\nif (!Number.isSafeInteger(input.workflowJobId) || !Number.isSafeInteger(input.workflowAttemptId)) throw new Error('W3 pose worklist has no active attempt');\nreturn input.poseScaleTasks.map((_, index) => ({json:{hasPoseTask:true,jobId:input.workflowJobId,attemptId:input.workflowAttemptId,index}}));",
         "mode": "runOnceForAllItems"
       },
@@ -1885,6 +1885,8 @@
   },
   "active": true,
   "settings": {
+    "errorWorkflow": "Hsl7GR5EebBNXkbp",
+    "saveDataErrorExecution": "all",
     "executionOrder": "v1",
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false

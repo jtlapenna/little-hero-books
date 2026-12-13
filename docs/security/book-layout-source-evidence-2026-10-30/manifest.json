@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "20508a8e50d24230acca713afa26ed78990e6f6330a6acd2b77f03c9da2238c2",
+  "sourceSnapshotSha256": "5fb8abb8934c9b87e3044243915c9ba2635c2644869d0851e7ce9bf82f49eab2",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -110,6 +110,7 @@
     "back-end/src/app/api/internal/w3/build-assembly-input/route.ts",
     "back-end/src/app/api/internal/w3/normalize-pose/route.ts",
     "back-end/src/app/api/internal/workflow-jobs/log-event/route.ts",
+    "back-end/src/app/api/internal/workflow-jobs/report-failure/route.ts",
     "back-end/src/app/api/orders/[orderId]/approve/route.ts",
     "back-end/src/app/api/orders/[orderId]/final-approval/route.ts",
     "back-end/src/app/api/orders/[orderId]/flag/route.ts",
@@ -215,6 +216,7 @@
     "back-end/src/lib/w3-calibration.ts",
     "back-end/src/lib/w3-claim-recovery.ts",
     "back-end/src/lib/workers/w3-manifest-publish.ts",
+    "back-end/src/lib/workflow-failure-observer.ts",
     "back-end/src/lib/workflow-jobs/repository.ts",
     "back-end/src/lib/workflow-jobs/types.ts",
     "back-end/src/lib/workflow-jobs/w2a-pose-jobs.ts",
@@ -235,6 +237,7 @@
     "docs/n8n-workflow-files/repo-centric/workflows/w2A-SW3-Upload.repo-centric.json",
     "docs/n8n-workflow-files/repo-centric/workflows/w2B-sw1-single-pose.repo-centric.json",
     "docs/n8n-workflow-files/repo-centric/workflows/w3-Book-Assembly.repo-centric.json",
+    "scripts/w15-failure-routing.cjs",
     "tools/inner-voice-placement-editor/build_final_book_candidate.py",
     "tools/inner-voice-placement-editor/export_flow_candidate.py",
     "tools/inner-voice-placement-editor/final-book-revisions-20261117/.gitignore",
@@ -1022,7 +1025,7 @@
     {
       "path": "back-end/scripts/test-w2-workflow-contracts.ts",
       "kind": "source",
-      "sha256": "b75f840d66784ab9a36f91733e667fdadda99fad595437c0ac63bf9aade829fd"
+      "sha256": "ffbb0eed4c7d4045fdb00ba9727c6c2b1733e1890bf486b2c6505cef7f638534"
     },
     {
       "path": "back-end/scripts/test-w2a-base-input.ts",
@@ -1202,7 +1205,7 @@
     {
       "path": "back-end/src/app/api/cron/health-monitor/route.ts",
       "kind": "source",
-      "sha256": "a0789e195a8ca89a798de2f6c1a516c5ba29fd7b36020b5ef783304ff6fc7647"
+      "sha256": "3d772539220752c31fb670ad4d966019a3e4e8a61493a8d597e3451dd6298ffd"
     },
     {
       "path": "back-end/src/app/api/cron/router/route.ts",
@@ -1285,6 +1288,11 @@
       "sha256": "b54c555fd73077a955dba34eec38eca8bf5da910300e906edb0e0efebbf48b6f"
     },
     {
+      "path": "back-end/src/app/api/internal/workflow-jobs/report-failure/route.ts",
+      "kind": "source",
+      "sha256": "57cc030a8fb72da44a4fee8b02e5374419af1bcf541818ff896d507343f7f299"
+    },
+    {
       "path": "back-end/src/app/api/orders/[orderId]/approve/route.ts",
       "kind": "source",
       "sha256": "242cd82e759ae061e33487c71733cdd7c67b337efd36547456820a625b34acbd"
@@ -1347,7 +1355,7 @@
     {
       "path": "back-end/src/app/orders/[orderId]/page.tsx",
       "kind": "source",
-      "sha256": "9dd1fd65c24d3df6a0781eae5ede2b7e207de71e34d707767985f0c7ff300174"
+      "sha256": "57f483aed8743e142c2bad5beb5b5fb6cd9b84dcfb0eb04d404e6945f736cf87"
     },
     {
       "path": "back-end/src/components/assets/asset-grid.tsx",
@@ -1967,12 +1975,17 @@
     {
       "path": "back-end/src/lib/w3-claim-recovery.ts",
       "kind": "source",
-      "sha256": "3fb9743ddb3fd80adcd235cef69ad4c4c2ff663f4a621ff4591cf36dd2810f4a"
+      "sha256": "81ef8388484355f5e3fc70f00b1c1c9c9a3084bdbe5f5ef549537c1e21f054f1"
     },
     {
       "path": "back-end/src/lib/workers/w3-manifest-publish.ts",
       "kind": "source",
       "sha256": "ca20504506d12417a78337355c3b79bbea91a2ccdbc15ca9ea3db4c247753552"
+    },
+    {
+      "path": "back-end/src/lib/workflow-failure-observer.ts",
+      "kind": "source",
+      "sha256": "1e9d1d381bd6ad45cce8fb8bd8526a754ac14c399d39f1b543c2b5cc4b0e63fa"
     },
     {
       "path": "back-end/src/lib/workflow-jobs/repository.ts",
@@ -2147,7 +2160,7 @@
     {
       "path": "docs/n8n-workflow-files/repo-centric/workflows/w3-Book-Assembly.repo-centric.json",
       "kind": "source",
-      "sha256": "f1a1f18eecd5ca1f82dfea64a3050bd65d1d16a1447370185ab8fe3f9c11276b"
+      "sha256": "da9b2492c311e102fae75470c847f778bd31b75abfc7639795625a38d2bdc9a5"
     },
     {
       "path": "docs/n8n-workflow-files/repo-centric/workflows/w4-GELATO-Print_Fulfillment.repo-centric.json",
@@ -2312,7 +2325,7 @@
     {
       "path": "docs/security/book-layout-source-evidence-2026-10-30/verify.py",
       "kind": "evidence",
-      "sha256": "cf4458b85389b2e3468b89d3403bba39c4b4fe932a6341e41db677667cb4075d"
+      "sha256": "3cf0b508e37b71f899de9240480c9d8b3bae539a0b902e8e885e8bb6073ec41e"
     },
     {
       "path": "docs/security/lhl-cron-source-evidence-2026-10-23/manifest.json",
@@ -2328,6 +2341,11 @@
       "path": "scripts/testing/local-preview-database.ts",
       "kind": "source",
       "sha256": "693304f04fad6ed2a51afce1ca9e94546be69f6502c42d22e79d79e1925b0c36"
+    },
+    {
+      "path": "scripts/w15-failure-routing.cjs",
+      "kind": "source",
+      "sha256": "b9d83d38baf7af8ccce2e984bf404bb4d7c87382a2a1f4877fe2bedd9dbd21b8"
     },
     {
       "path": "tools/inner-voice-placement-editor/build_final_book_candidate.py",

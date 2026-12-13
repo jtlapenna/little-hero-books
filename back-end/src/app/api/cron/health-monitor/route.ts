@@ -125,6 +125,7 @@ export async function GET(request: NextRequest) {
       .eq('execution_status', 'processing')
       .lt('started_at', stuckThreshold.toISOString())
       .or('current_workflow.is.null,current_workflow.neq.3')
+      .or('error_type.is.null,error_type.neq.w2b_stopped_pending')
       // Exclude orders that are legitimately idle (approval, done, post-fulfillment)
       .not('workflow_step', 'in', '("customer_approval","done","print_fulfillment")');
     metrics.stuckQueryMs = Date.now() - stuckQueryStart;
@@ -212,7 +213,7 @@ export async function GET(request: NextRequest) {
     const orphanedOrdersFiltered = orphanedCandidates.filter(row => guardById.has(row.id)).map(row => ({ ...row, ...guardById.get(row.id) })).filter((o) => {
       // Exclude processing orders that are already in stuck query
       // (orphaned query catches processing orders > 1 hour, but stuck query catches > 30 minutes)
-      if (providerOwnedIds.has(o.id) || (o.execution_status === 'processing' && o.current_workflow === '3') || o.error_type === 'w3_assembly_failed' || (o.execution_status === 'processing' && stuckOrderIds.has(o.id))) {
+      if (providerOwnedIds.has(o.id) || (o.execution_status === 'processing' && o.current_workflow === '3') || o.error_type === 'w3_assembly_failed' || o.error_type === 'w2b_stopped_pending' || (o.execution_status === 'processing' && stuckOrderIds.has(o.id))) {
         return false; // Already being processed as stuck
       }
       return true; // Include all other orphaned orders
@@ -310,7 +311,6 @@ export async function GET(request: NextRequest) {
       stuckOrderIds: stuckOrders.map((o) => o.amazon_order_id),
       retryOrderIds: retryOrders.map((o) => o.amazon_order_id),
       orphanedOrderIds: orphanedOrders.map((o) => o.amazon_order_id),
-      webhookUrl: n8nWebhookUrl
     });
 
     const webhookStart = Date.now();
