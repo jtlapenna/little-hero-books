@@ -291,7 +291,7 @@ async function getOrder(
   }
 
   try {
-    const previewToken = await getActivePreviewToken(order.orderId);
+    const previewToken = await getActivePreviewToken(order.orderId, { throwOnError: true });
     if (previewToken) {
       // Determine customer site URL based on environment
       // In production, use littleherolabs.com; in development, use localhost
@@ -307,20 +307,16 @@ async function getOrder(
         usedAt: previewToken.usedAt || undefined,
       };
 
-      const notificationOrderIds = Array.from(
-        new Set(
-          [order.orderId, order.amazonOrderId, order.rootOrderId]
-            .map((value) => toTrimmedString(value))
-            .filter((value): value is string => Boolean(value)),
-        ),
-      );
-      const { data: notificationRows, error: notificationError } = await supabase
-        .from('notification_logs')
+      // Amazon routes messages through the parent, but the approval and its
+      // delivery belong to this book. Older previews cannot prove a new send.
+      let query = supabase.from('notification_logs')
         .select('notification_type,status,error_message,sent_at,created_at')
-        .in('order_id', notificationOrderIds)
-        .in('notification_type', ['amazon_message', 'email'])
+        .eq('order_id', order.orderId)
+        .in('notification_type', ['amazon_message', 'email']);
+      if (previewToken.id) query = query.eq('preview_token_id', previewToken.id);
+      const { data: notificationRows, error: notificationError } = await query
         .order('created_at', { ascending: false })
-        .limit(1);
+        .limit(50);
 
       if (notificationError) {
         console.warn(
@@ -329,25 +325,36 @@ async function getOrder(
         );
       }
 
-      const latestNotification = notificationRows?.[0] as PreviewNotificationLogRow | undefined;
-      order.customerPreview.notification = order.customerMessagesSuppressed
-        ? { status: 'suppressed' }
-        : latestNotification
-        ? {
-            status: latestNotification.status === 'sent' ? 'sent' : 'failed',
-            channel:
-              latestNotification.notification_type === 'email'
-                ? 'email'
-                : 'amazon_message',
-            sentAt: toTrimmedString(latestNotification.sent_at) ?? undefined,
-            createdAt: toTrimmedString(latestNotification.created_at) ?? undefined,
-            errorMessage: toTrimmedString(latestNotification.error_message) ?? undefined,
-          }
-        : {
-            status: 'not_sent',
-          };
+      // Only a preview or its reminder can establish delivery. An unrelated
+      // message or a later failed reminder cannot undo an earlier success.
+      const rows = (notificationRows ?? []) as PreviewNotificationLogRow[];
+      const attempts = rows.filter(row => row.notification_type === 'amazon_message' ||
+        /^emailType=d2c_preview(?:_reminder)?(?:;|$)/.test(row.error_message ?? ''));
+      const latestNotification = attempts.find(row => row.status === 'sent') ?? attempts[0];
+      // A missing log does not establish non-delivery. In particular, Amazon
+      // reminders record success on the book and may supersede a failed log.
+      const uncertain = !previewToken.id || notificationError || !latestNotification ||
+        (latestNotification.status !== 'sent' &&
+          (latestNotification.status !== 'failed' || supabaseOrderRecord?.preview_reminder_sent ||
+            latestNotification.error_message?.startsWith('emailType=d2c_preview_reminder;') ||
+            rows.some(row => row.notification_type === 'email' && !row.error_message?.startsWith('emailType='))));
+      if (order.customerMessagesSuppressed) {
+        order.customerPreview.notification = { status: 'suppressed' };
+      } else if (uncertain || !latestNotification) {
+        order.customerPreview.notification = { status: 'unverified' };
+      } else {
+        order.customerPreview.notification = {
+          status: latestNotification.status === 'sent' ? 'sent' : 'failed',
+          channel: latestNotification.notification_type === 'email' ? 'email' : 'amazon_message',
+          sentAt: toTrimmedString(latestNotification.sent_at) ?? undefined,
+          createdAt: toTrimmedString(latestNotification.created_at) ?? undefined,
+          errorMessage: latestNotification.status === 'failed'
+            ? toTrimmedString(latestNotification.error_message)?.replace(/^emailType=d2c_preview; /, '') : undefined,
+        };
+      }
     }
   } catch (error: any) {
+    order.previewLookupFailed = true;
     console.error(
       `[GET /api/orders/[orderId]] Error fetching preview token for ${order.orderId}:`,
       error?.message || error

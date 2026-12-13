@@ -29,6 +29,7 @@ export interface SendD2CSiblingOrderConfirmationEmailParams {
 }
 
 export interface SendD2CPreviewEmailParams {
+  previewTokenId?: string;
   to: string;
   previewUrl: string;
   childName?: string;
@@ -79,6 +80,7 @@ async function logNotification(params: {
   errorMessage?: string | null;
   messageId?: string | null;
   emailType?: string | null;
+  previewTokenId?: string;
 }): Promise<void> {
   const now = new Date().toISOString();
   const sentMessage = [
@@ -89,9 +91,11 @@ async function logNotification(params: {
   await supabase.from('notification_logs').insert({
     order_id: params.orderId,
     notification_type: 'email',
+    preview_token_id: params.previewTokenId,
     status: params.status,
     recipient: params.recipient,
-    error_message: params.status === 'sent' ? sentMessage : params.errorMessage,
+    error_message: params.status === 'sent' ? sentMessage
+      : params.emailType ? `emailType=${params.emailType}; ${params.errorMessage ?? ''}` : params.errorMessage,
     sent_at: params.status === 'sent' ? now : null,
     created_at: now,
   });
@@ -491,6 +495,7 @@ export async function sendD2CPreviewEmail(
     return { success: false, error: 'RESEND_API_KEY is not set' };
   }
 
+  const emailType = params.reminderType === 'initial' ? 'd2c_preview' : 'd2c_preview_reminder';
   const subject = buildPreviewSubject(params.reminderType);
 
   const text = buildPreviewBodyText({
@@ -526,20 +531,20 @@ export async function sendD2CPreviewEmail(
     const { id, error } = await sendViaResendHttp({ apiKey, from, to: params.to, subject, text, html });
     if (error) {
       if (params.orderId) {
-        await logNotification({ orderId: params.orderId, recipient: params.to, status: 'failed', errorMessage: error });
+        await logNotification({ emailType, previewTokenId: params.previewTokenId, orderId: params.orderId, recipient: params.to, status: 'failed', errorMessage: error });
       }
       return { success: false, error };
     }
 
     const messageId = id ?? undefined;
     if (params.orderId) {
-      await logNotification({ orderId: params.orderId, recipient: params.to, status: 'sent', messageId: messageId ?? null });
+      await logNotification({ emailType, previewTokenId: params.previewTokenId, orderId: params.orderId, recipient: params.to, status: 'sent', messageId: messageId ?? null });
     }
     return { success: true, messageId };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     if (params.orderId) {
-      await logNotification({ orderId: params.orderId, recipient: params.to, status: 'failed', errorMessage: message });
+      await logNotification({ emailType, previewTokenId: params.previewTokenId, orderId: params.orderId, recipient: params.to, status: 'failed', errorMessage: message });
     }
     return { success: false, error: message };
   }

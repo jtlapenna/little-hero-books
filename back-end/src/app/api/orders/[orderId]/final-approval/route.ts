@@ -77,6 +77,8 @@ function buildAmazonPreviewNotificationLogNote(params: {
 }
 
 async function logAmazonPreviewNotificationAttempt(params: {
+  bookId: string;
+  previewTokenId?: string;
   amazonOrderId: string;
   status: 'sent' | 'failed';
   errorMessage?: string | null;
@@ -88,7 +90,8 @@ async function logAmazonPreviewNotificationAttempt(params: {
     const result = await (supabase as unknown as NotificationLogWriter)
       .from('notification_logs')
       .insert({
-        order_id: params.amazonOrderId,
+        order_id: params.bookId,
+        preview_token_id: params.previewTokenId,
         notification_type: 'amazon_message',
         status: params.status,
         recipient: `amazon:${params.amazonOrderId}`,
@@ -210,7 +213,7 @@ async function handleFinalApproval(
   if (!committed) return NextResponse.json({ error: 'Book changed during approval; refresh and review it again.' }, { status: 409 });
 
   const { record: previewToken, created: tokenCreated } =
-    await ensureActivePreviewToken(orderId);
+    await ensureActivePreviewToken(String(orderRecord.orderId ?? orderRecord.order_id), orderRecord.id);
   
   // Determine customer site URL based on environment
   // In production, use littleherolabs.com; in development, use localhost
@@ -220,9 +223,10 @@ async function handleFinalApproval(
   const previewUrl = `${customerSiteUrl}/approve/${previewToken.token}`;
 
   const updatedOrderRecord = await getOrderFromSupabase(orderId);
-  const mappedOrder = updatedOrderRecord
-    ? await mapSupabaseOrderToOrder(updatedOrderRecord)
-    : null;
+  if (!updatedOrderRecord || updatedOrderRecord.id !== orderRecord.id) {
+    return NextResponse.json({ error: 'Book changed before notification. Refresh the order.' }, { status: 409 });
+  }
+  const mappedOrder = await mapSupabaseOrderToOrder(updatedOrderRecord);
 
   if (mappedOrder) {
     mappedOrder.customerApprovalRequestedAt =
@@ -319,11 +323,12 @@ async function handleFinalApproval(
             orderRecord.character_specs.child_name)) ||
         undefined;
       const response = await sendD2CPreviewEmail({
+        previewTokenId: previewToken.id,
         to: orderRecord.customer_email.trim(),
         previewUrl,
         childName,
         reminderType: 'initial',
-        orderId,
+        orderId: String(orderRecord.orderId ?? orderRecord.order_id),
       });
       notificationResult.sent = response.success;
       notificationResult.response = response;
@@ -365,6 +370,8 @@ async function handleFinalApproval(
           issues: configCheck.issues,
         };
         const logResult = await logAmazonPreviewNotificationAttempt({
+          previewTokenId: previewToken.id,
+          bookId: String(orderRecord.orderId ?? orderRecord.order_id),
           amazonOrderId,
           status: 'failed',
           errorMessage: notificationResult.reason,
@@ -424,6 +431,8 @@ async function handleFinalApproval(
         }
 
         const logResult = await logAmazonPreviewNotificationAttempt({
+          previewTokenId: previewToken.id,
+          bookId: String(orderRecord.orderId ?? orderRecord.order_id),
           amazonOrderId,
           status: response.success ? 'sent' : 'failed',
           errorMessage: response.success ? null : response.error || 'Unknown error',
@@ -484,6 +493,8 @@ async function handleFinalApproval(
       
       notificationResult.reason = detailedReason;
       const logResult = await logAmazonPreviewNotificationAttempt({
+        previewTokenId: previewToken.id,
+        bookId: String(orderRecord.orderId ?? orderRecord.order_id),
         amazonOrderId,
         status: 'failed',
         errorMessage: detailedReason,

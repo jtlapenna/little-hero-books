@@ -502,8 +502,7 @@ export async function listOrdersFromSupabase(options: ListOrdersOptions = {}) {
       const { data: archivedData, error: archivedError } = await archivedQuery;
 
       if (archivedError) {
-        console.warn('[Supabase] Error fetching archived orders:', archivedError);
-        // Don't throw - return main orders without archived
+        throw archivedError;
       } else if (archivedData && archivedData.length > 0) {
         console.log(`[Supabase] Found ${archivedData.length} archived orders`);
         // Expand order_data JSONB and mark as archived

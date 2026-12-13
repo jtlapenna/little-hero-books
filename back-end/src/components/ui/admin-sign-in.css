@@ -1,0 +1,59 @@
+.admin-login {
+  --login-edge: oklch(71% .02 305);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  min-height: 100svh;
+  padding: 2rem 1rem;
+  background: var(--background);
+}
+.login-story {
+  position: absolute;
+  z-index: -1;
+  object-position: center;
+  width: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  height: min(100%, 66vw);
+  object-fit: cover;
+  mix-blend-mode: multiply;
+  mask-image: linear-gradient(transparent, black 15% 85%, transparent);
+  pointer-events: none;
+}
+.login-sheet {
+  width: min(100%, 28rem);
+  min-width: 0;
+  padding: clamp(1.4rem, 4vw, 2.5rem);
+  border-radius: 1.5rem;
+  border: 1px solid var(--admin-line);
+  background: var(--admin-surface);
+  box-shadow: 0 1rem 3rem oklch(30% .06 305 / .07);
+}
+.login-sheet .admin-brand { margin-bottom: 1.75rem; }
+.login-sheet .admin-brand small { display: inline; }
+.login-sheet .admin-title { font-size: clamp(2rem, 4.2vw, 2.65rem); }
+.login-sheet .admin-button-primary { min-height: 3.125rem; font-size: 1rem; }
+.login-sheet button:enabled { cursor: pointer; }
+.login-field {
+  display: block;
+  width: 100%;
+  min-height: 3.25rem;
+  padding-block: .6rem;
+  padding-right: .8rem;
+  border: 1px solid var(--login-edge);
+  border-radius: .55rem;
+  background: white;
+}
+.login-field:focus, .login-field:hover { border-color: var(--admin-accent); }
+.login-field::placeholder { color: var(--admin-muted); }
+.login-field[type="password"], .login-field[name="password"] { padding-right: 3rem; }
+@media (max-width: 58rem) {
+  .admin-login { padding: clamp(1rem, 6svh, 4rem) 1rem min(51vw, 21rem); }
+  .login-story { top: auto; bottom: 0; height: min(66vw, 27rem); transform: none; object-fit: contain; }
+}
+@media (max-width: 58rem) and (max-height: 720px) {
+  .admin-login { padding-block: 1rem; }
+  .login-story { display: none; }
+}

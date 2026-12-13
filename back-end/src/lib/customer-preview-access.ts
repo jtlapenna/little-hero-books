@@ -53,6 +53,14 @@ export async function authorizePreviewOrder(token: unknown, requestedOrderId?: s
   if (!validation.valid || !validation.orderId) return { ok: false, response: Response.json({ valid: false, canApprove: false, error: validation.error ?? 'Invalid preview link', expired: validation.expired, used: validation.used }, { status: 401, headers: privatePreviewHeaders }) };
   const row = await findExactPreviewOrder(validation.orderId);
   if (!row) return previewDenied(404);
+  if (validation.orderRowId != null) {
+    if (String(row.id) !== String(validation.orderRowId)) return previewDenied();
+  } else {
+    // An archive between these reads can change which book a legacy alias
+    // resolves to. Recheck revocation after resolving the order.
+    const fresh = mutation ? await validatePreviewToken(token) : await validatePreviewReadToken(token);
+    if (!fresh.valid || fresh.orderId !== validation.orderId) return previewDenied();
+  }
   const orderId = canonicalPreviewOrderId(row)!;
   if (requestedOrderId !== undefined && requestedOrderId !== orderId && requestedOrderId !== validation.orderId) return previewDenied(403);
   return { ok: true, row, orderId, tokenOrderId: validation.orderId, validation };

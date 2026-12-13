@@ -125,6 +125,24 @@ function calculateAssumedDeliveredAt(order: {
   return addBusinessDays(anchorDate, businessDays).toISOString();
 }
 
+// Apply the delivery date only to the exact snapshot whose eligibility we checked.
+// A newer import can reuse the book ID even within one cron run.
+async function markDelivered(
+  db: SupabaseClient,
+  order: { id: number; updated_at: string | null; print_provider?: string },
+  deliveredAt: string,
+) {
+  let patch = db.from('orders')
+    .update({ lifecycle_status: 'recently_delivered', assumed_delivered_at: deliveredAt })
+    .eq('id', order.id);
+  patch = order.updated_at == null ? patch.is('updated_at', null) : patch.eq('updated_at', order.updated_at);
+  patch = order.print_provider === 'gelato'
+    ? patch.eq('gelato_status', 'delivered')
+    : patch.or('lifecycle_status.eq.active,lifecycle_status.is.null');
+  const { data, error } = await patch.select('id,updated_at').maybeSingle();
+  return !error && data?.id === order.id ? data : null;
+}
+
 /**
  * Process order lifecycle transitions
  * Called by cron router daily
@@ -141,8 +159,13 @@ export async function processOrderLifecycle(supabase: SupabaseClient): Promise<L
       const acceptedAt = new Date(order.gelato_updated_at);
       if (!Number.isFinite(acceptedAt.getTime())) continue;
       if (order.gelato_status === 'delivered' && order.lifecycle_status !== 'recently_delivered') {
-        const { error: updateError } = await supabase.from('orders').update({ lifecycle_status: 'recently_delivered', assumed_delivered_at: acceptedAt.toISOString() }).eq('id', order.id).eq('gelato_status', 'delivered');
-        if (updateError) result.errors.push('Gelato delivered projection failed'); else result.markedDelivered++;
+        const saved = await markDelivered(supabase, order, acceptedAt.toISOString());
+        if (!saved) {
+          result.errors.push('Gelato delivered projection failed or order changed');
+          continue;
+        }
+        result.markedDelivered++;
+        order.updated_at = saved.updated_at;
       }
       const retention = order.gelato_status === 'delivered' ? RECENTLY_DELIVERED_RETENTION_DAYS : CANCELLED_ARCHIVE_DAYS;
       if (now >= addDays(acceptedAt, retention)) {
@@ -157,7 +180,7 @@ export async function processOrderLifecycle(supabase: SupabaseClient): Promise<L
   try {
     const { data: deliveredNoShip, error: deliveredNoShipErr } = await supabase
       .from('orders')
-      .select('orderId, updated_at, print_provider')
+      .select('id, orderId, updated_at, print_provider')
       .eq('lulu_status', 'DELIVERED')
       .or('lifecycle_status.eq.active,lifecycle_status.is.null')
       .is('shipped_at', null);
@@ -168,16 +191,8 @@ export async function processOrderLifecycle(supabase: SupabaseClient): Promise<L
       for (const order of deliveredNoShip) {
         if (order.print_provider === 'gelato') continue;
         const deliveredAt = order.updated_at || now.toISOString();
-        const { error: updateError } = await supabase
-          .from('orders')
-          .update({
-            lifecycle_status: 'recently_delivered',
-            assumed_delivered_at: deliveredAt,
-          })
-          .eq('orderId', order.orderId);
-
-        if (updateError) {
-          result.errors.push(`Mark delivered (no shipped_at) ${order.orderId}: ${updateError.message}`);
+        if (!await markDelivered(supabase, order, deliveredAt)) {
+          result.errors.push(`Delivery update failed or order changed for ${order.orderId}`);
         } else {
           result.markedDelivered++;
         }
@@ -191,7 +206,7 @@ export async function processOrderLifecycle(supabase: SupabaseClient): Promise<L
   try {
     const { data: shippedOrders, error: shippedError } = await supabase
       .from('orders')
-      .select('orderId, print_provider, lulu_status, delivered_at, shipped_at, print_submitted_at, print_fulfillment_started_at, shipping_tier, shipping_tier_resolved, amazon_shipment_service_level, updated_at')
+      .select('id, orderId, print_provider, lulu_status, delivered_at, shipped_at, print_submitted_at, print_fulfillment_started_at, shipping_tier, shipping_tier_resolved, amazon_shipment_service_level, updated_at')
       .in('lulu_status', ['SHIPPED', 'DELIVERED'])
       .or('lifecycle_status.eq.active,lifecycle_status.is.null')
       .or('shipped_at.not.is.null,print_submitted_at.not.is.null,print_fulfillment_started_at.not.is.null,delivered_at.not.is.null');
@@ -204,16 +219,8 @@ export async function processOrderLifecycle(supabase: SupabaseClient): Promise<L
         // Purpose: if we have any explicit delivery signal, move immediately.
         if (order.lulu_status === 'DELIVERED' || order.delivered_at) {
           const deliveredAt = order.delivered_at || order.updated_at || now.toISOString();
-          const { error: updateError } = await supabase
-            .from('orders')
-            .update({
-              lifecycle_status: 'recently_delivered',
-              assumed_delivered_at: deliveredAt,
-            })
-            .eq('orderId', order.orderId);
-
-          if (updateError) {
-            result.errors.push(`Mark delivered (explicit) ${order.orderId}: ${updateError.message}`);
+          if (!await markDelivered(supabase, order, deliveredAt)) {
+            result.errors.push(`Delivery update failed or order changed for ${order.orderId}`);
           } else {
             result.markedDelivered++;
           }
@@ -225,16 +232,8 @@ export async function processOrderLifecycle(supabase: SupabaseClient): Promise<L
         const assumedDeliveryDate = new Date(assumedDeliveredAt);
 
         if (now >= assumedDeliveryDate) {
-          const { error: updateError } = await supabase
-            .from('orders')
-            .update({
-              lifecycle_status: 'recently_delivered',
-              assumed_delivered_at: assumedDeliveredAt,
-            })
-            .eq('orderId', order.orderId);
-
-          if (updateError) {
-            result.errors.push(`Mark delivered ${order.orderId}: ${updateError.message}`);
+          if (!await markDelivered(supabase, order, assumedDeliveredAt)) {
+            result.errors.push(`Delivery update failed or order changed for ${order.orderId}`);
           } else {
             result.markedDelivered++;
           }
@@ -301,110 +300,56 @@ export async function processOrderLifecycle(supabase: SupabaseClient): Promise<L
   return result;
 }
 
-/**
- * Archive a single order
- * Moves order from orders table to archived_orders table
- * Uses JSONB storage for full order data to avoid column mismatch issues
- */
+export class ArchiveConflict extends Error {}
+
+export function isArchiveRowId(value: unknown): value is number {
+  // public.orders.id and the RPC argument are PostgreSQL integers.
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 2147483647;
+}
+
+// The cron worker already has a snapshot. Reject reimports and rows updated
+// since the worker checked the retention window.
 export async function archiveOrder(
   supabase: SupabaseClient,
   order: Record<string, any>,
   reason: ArchiveReason,
   archivedBy?: string
 ): Promise<void> {
-  // Extract key identifiers (try multiple column name variants)
-  const orderId = order.orderId || order['orderId'] || order.order_id;
-  const amazonOrderId = order.amazon_order_id || order.amazonOrderId || order['amazonOrderId'];
-  const platform = order.platform || 'amazon';
-  const customerEmail = order.customer_email || order.customerEmail;
-  
-  if (!orderId && order.id == null) {
-    throw new Error('Order missing canonical row ID and per-book order ID');
-  }
-
-  // Prepare archived order record with JSONB storage
-  const archivedOrder = {
-    order_id: orderId,
-    amazon_order_id: amazonOrderId,
-    platform,
-    customer_email: customerEmail,
-    order_data: order,  // Store full order as JSONB
-    archived_at: new Date().toISOString(),
-    archive_reason: reason,
-    archived_by: archivedBy ?? null,
-  };
-
-  const { data: inserted, error: insertError } = await supabase
-    .from('archived_orders').insert(archivedOrder).select('id').single();
-  if (insertError || !inserted?.id) {
-    throw new Error(`Insert into archived_orders failed: ${insertError?.message ?? 'Archive row ID missing'}`);
-  }
-
-  // Delete one canonical row. An Amazon root can contain several child books.
-  let deletion = supabase.from('orders').delete();
-  if (order.id != null) deletion = deletion.eq('id', order.id);
-  else deletion = deletion.eq('orderId', orderId);
-  const { data: deleted, error: deleteError } = await deletion.select('id');
-  if (deleteError || deleted?.length !== 1) {
-    const { error: rollbackError } = await supabase.from('archived_orders').delete().eq('id', inserted.id);
-    if (rollbackError) throw new Error(`Archive delete failed; compensation failed: ${rollbackError.message}`);
-    throw new Error(`Delete from orders failed: ${deleteError?.message ?? 'Expected one deleted row'}`);
-  }
-
-  console.log(`[Order Lifecycle] Archived ${amazonOrderId || orderId}: ${reason}`);
+  if (!isArchiveRowId(order.id)) throw new ArchiveConflict('Missing order row ID.');
+  await archiveOrderById(supabase, order.orderId, order.id, reason, archivedBy, order.updated_at);
 }
 
-/**
- * Archive order by orderId (fetches order first)
- * Used by API endpoints for manual archiving
- * Tries amazon_order_id first, then orderId, then order_id (same pattern as other routes)
- */
 export async function archiveOrderById(
   supabase: SupabaseClient,
   orderId: string,
+  rowId: number,
   reason: ArchiveReason,
-  archivedBy?: string
-): Promise<void> {
-  // Try amazon_order_id first (most common)
-  let order: Record<string, any> | null = null;
-  let fetchError: any = null;
-
-  const { data: orderByAmazon, error: amazonError } = await supabase
-    .from('orders')
-    .select('*')
-    .eq('amazon_order_id', orderId)
-    .maybeSingle();
-
-  if (orderByAmazon) {
-    order = orderByAmazon;
-  } else {
-    // Try orderId column
-    const { data: orderById, error: byIdError } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('orderId', orderId)
-      .maybeSingle();
-
-    if (orderById) {
-      order = orderById;
-    } else {
-      // Try order_id column as last fallback
-      const { data: orderByOrderId, error: orderIdError } = await supabase
-        .from('orders')
-        .select('*')
-        .eq('order_id', orderId)
-        .maybeSingle();
-
-      order = orderByOrderId;
-      fetchError = orderIdError;
+  archivedBy?: string,
+  updatedAt?: string
+): Promise<{ archivedAt: string }> {
+  if (!orderId) throw new ArchiveConflict('Missing book ID.');
+  if (!isArchiveRowId(rowId)) throw new ArchiveConflict('Refresh orders before archiving.');
+  const { data, error } = await supabase.rpc('archive_order_version', {
+    p_order_id: orderId,
+    p_row_id: rowId,
+    p_reason: reason,
+    p_actor: archivedBy ?? null,
+    p_updated_at: updatedAt ?? null,
+  });
+  if (error) {
+    if (error.message.includes('unresolved Gelato print item')) {
+      throw new ArchiveConflict('Resolve the Gelato print job before archiving this book.');
     }
+    if (error.message.includes('Gelato root busy')) {
+      throw new ArchiveConflict('Gelato is updating this book. Try again in a moment.');
+    }
+    throw new Error(`Unable to confirm archive (${error.code || 'connection error'}).`);
   }
-
-  if (!order) {
-    throw new Error(`Order not found: ${orderId}`);
+  if (data?.status === 'changed') throw new ArchiveConflict('This order changed. Refresh orders before archiving.');
+  if (!['archived', 'already_archived'].includes(data?.status) || !data.archivedAt) {
+    throw new Error('Unable to confirm archive.');
   }
-
-  await archiveOrder(supabase, order, reason, archivedBy);
+  return { archivedAt: data.archivedAt };
 }
 
 /**
@@ -413,15 +358,14 @@ export async function archiveOrderById(
  */
 export async function archiveOrdersBulk(
   supabase: SupabaseClient,
-  orderIds: string[],
-  reason: ArchiveReason,
+  selections: { orderId: string; rowId: number }[],
   archivedBy?: string
 ): Promise<{ archived: number; errors: string[] }> {
   const result = { archived: 0, errors: [] as string[] };
 
-  for (const orderId of orderIds) {
+  for (const { orderId, rowId } of selections) {
     try {
-      await archiveOrderById(supabase, orderId, reason, archivedBy);
+      await archiveOrderById(supabase, orderId, rowId, 'manual', archivedBy);
       result.archived++;
     } catch (err: any) {
       result.errors.push(`${orderId}: ${err.message}`);

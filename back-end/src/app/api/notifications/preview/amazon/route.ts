@@ -1,3 +1,4 @@
+import { getActivePreviewToken } from '@/lib/preview-tokens';
 import { customerRevisionsRemaining } from '@/lib/customer-corrections';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -68,6 +69,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Resolve delivery against the current book before either transport can run.
+    const bookId = String(order.orderId ?? order.order_id ?? '');
+    const exact = bookId === payload.orderId || String(order.id) === payload.orderId;
+    const active = exact && bookId ? await getActivePreviewToken(bookId, { throwOnError: true }) : null;
+    if (!active || active.token !== payload.token) {
+      return NextResponse.json(
+        { success: false, error: 'This preview is no longer current. Refresh the order.' },
+        { status: 409, headers: corsHeaders }
+      );
+    }
+
     const platform = (order.platform ?? 'amazon') as string;
     const customerSiteUrl =
       (() => {
@@ -99,7 +111,8 @@ export async function POST(request: NextRequest) {
         previewUrl,
         childName,
         reminderType: payload.reminderType,
-        orderId: payload.orderId,
+        orderId: bookId,
+        previewTokenId: active.id,
       });
       if (!d2cResponse.success) {
         return NextResponse.json(
@@ -143,7 +156,8 @@ export async function POST(request: NextRequest) {
     });
 
     await logNotificationAttempt({
-      orderIdentifier: amazonOrderId,
+      orderIdentifier: bookId,
+      previewTokenId: active.id,
       status: response.success ? 'sent' : 'failed',
       recipient: `amazon:${amazonOrderId}`,
       errorMessage: response.error,
@@ -186,6 +200,7 @@ export async function POST(request: NextRequest) {
 
 interface LogParams {
   orderIdentifier: string;
+  previewTokenId?: string;
   status: 'sent' | 'failed';
   recipient: string;
   errorMessage?: string;
@@ -198,6 +213,7 @@ async function logNotificationAttempt(params: LogParams) {
 
   const { error } = await supabase.from('notification_logs').insert({
     order_id: params.orderIdentifier,
+    preview_token_id: params.previewTokenId,
     notification_type: 'amazon_message',
     status: params.status,
     recipient: params.recipient,

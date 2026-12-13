@@ -44,6 +44,15 @@ jobs:
           env -i HOME="$HOME" PATH="$PATH" node --import tsx scripts/test-gelato-intake-replay.ts --replacement-primitives-only
           env -i HOME="$HOME" PATH="$PATH" node --import tsx scripts/test-gelato-intake-replay.ts --replacement-api-only
           env -i HOME="$HOME" PATH="$PATH" node --import tsx scripts/test-gelato-intake-replay.ts --replacement-w0-bridge-only
+      - name: Verify admin archive and recovery contracts
+        working-directory: back-end
+        run: |
+          env -i HOME="$HOME" PATH="$PATH" npm run test:gelato-recovery-archive
+          env -i HOME="$HOME" PATH="$PATH" node --import tsx scripts/test-admin-archive-contract.ts
+      - name: Verify atomic order archiving in a disposable local database
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          bash database/tests/archive-order-version.sh
       - name: Verify bounded public request bodies and signed Stripe payloads
         run: node --import tsx scripts/test-request-body.ts
         working-directory: back-end

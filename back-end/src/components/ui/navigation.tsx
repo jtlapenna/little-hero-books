@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
+import adminMark from '../../../public/lhl-admin-mark.webp';
 import { AdminSignOut } from './admin-sign-out';
 
 const destinations = [
@@ -27,7 +28,7 @@ function AdminNavigation({ path }: { path: string }) {
     <header className="admin-nav">
       <div className="admin-nav-inner">
         <Link href="/orders" className="admin-brand" onClick={() => setOpen(false)}>
-          <img width="28" height="33" src="/lhl-admin-mark.webp" alt="" />
+          <img width="28" height="33" src={adminMark.src} alt="" />
           <span>Little Hero Labs</span>
           <small>Admin</small>
         </Link>

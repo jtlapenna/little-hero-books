@@ -13,7 +13,7 @@ const cronMethods = new Map([
   ['/api/cron/gelato-status', ['POST']],
 ]);
 const publicMethods = new Map([
-  ['/api/auth/request-code', ['POST']], ['/api/auth/verify-code', ['POST']], ['/api/auth/sign-out', ['POST']],
+  ['/api/auth/request-code', ['POST']], ['/api/auth/verify-code', ['POST']], ['/api/auth/sign-in', ['POST']], ['/api/auth/sign-out', ['POST']],
   ['/login', ['GET', 'HEAD']],
   ['/api/checkout/create', ['POST']], ['/api/preview/check', ['GET', 'POST']],
   ['/api/preview/generate', ['POST']], ['/api/preview/validate-token', ['POST']],

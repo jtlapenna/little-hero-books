@@ -134,7 +134,9 @@ async function main() {
     assert.ok(routes.has(join(process.cwd(),'src/app/api/admin/workflow-test-print/route.ts')), 'Workflow test review must be inventoried');
     assert.ok(routes.has(join(process.cwd(),'src/app/api/admin/gelato-print/route.ts')), 'Canonical print inspection must be inventoried');
     assert.ok(routes.has(join(process.cwd(),'src/app/api/admin/orders/[orderId]/regenerate-3/route.ts')), 'W3 retry must be inventoried');
-    assert.equal(routes.size, 22);
+    assert.ok(routes.has(join(process.cwd(),'src/app/api/admin/orders/[orderId]/archive/route.ts')));
+    assert.ok(routes.has(join(process.cwd(),'src/app/api/admin/orders/archive-bulk/route.ts')));
+    assert.equal(routes.size, 24);
     let handlers = 0;
     for (const path of routes) {
       const module = await import(path);
@@ -146,14 +148,14 @@ async function main() {
         assert.equal(dbCalls, before); handlers++;
       }
     }
-    assert.equal(handlers, 32);
+    assert.equal(handlers, 34);
     const { POST: acknowledge } = await import('../src/app/api/admin/workflow-alerts/[alertId]/acknowledge/route');
     for (const [headers, expected] of [[{ ...jwtHeader, origin }, 'john@example.test'], [{ authorization: `Bearer ${machine}` }, 'backend-automation']] as const) {
       const response = await acknowledge(req({ ...headers, 'x-admin-email': 'forged@example.test', 'x-admin-user': 'another-forged-actor' }, 'POST'), { params: Promise.resolve({ alertId: '1' }) });
       assert.equal(response.status, 200); assert.equal(actor, expected);
     }
     assert.equal(keyCalls, 1, 'verified issuer JWKS should be cached across requests');
-    console.log('Admin identity: signed claims, CSRF, machine compatibility, 32 actual handler denials, async gating and verified actor attribution passed');
+    console.log('Admin identity: signed claims, CSRF, machine compatibility, 34 actual handler denials, async gating and verified actor attribution passed');
   } finally {
     globalThis.fetch = originalFetch;
     for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key];

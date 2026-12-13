@@ -86,22 +86,11 @@ async function getOrders(request: NextRequest) {
   
   console.log(`[GET /api/orders] Starting orders fetch (lifecycle=${lifecycle || 'all'}, includeArchived=${includeArchived})...`);
 
-  const safeFallback = (err?: unknown) => {
-    console.warn('[GET /api/orders] Returning empty orders due to error.', err);
-    return NextResponse.json([]);
-  };
-
   try {
-    let supabaseRecords: any[] = [];
-    try {
-      supabaseRecords = await listOrdersFromSupabase({
-        lifecycle: lifecycle || undefined,
-        includeArchived,
-      });
-    } catch (supabaseError) {
-      console.error('[GET /api/orders] Supabase listOrdersFromSupabase failed:', supabaseError);
-      supabaseRecords = [];
-    }
+    const supabaseRecords = await listOrdersFromSupabase({
+      lifecycle: lifecycle || undefined,
+      includeArchived,
+    });
 
     if (supabaseRecords.length > 0) {
       console.log('[GET /api/orders] Supabase returned', supabaseRecords.length, 'orders');
@@ -149,28 +138,21 @@ async function getOrders(request: NextRequest) {
         })
       );
 
-      return NextResponse.json(attachListSiblingMetadata(orders));
+      return NextResponse.json(attachListSiblingMetadata(orders.map((order, index) => {
+        const row = supabaseRecords[index];
+        // Fallback display IDs (including an Amazon root) are not write targets.
+        const canArchive = row.lifecycle_status !== 'archived' && row.orderId === order.orderId &&
+          Number.isSafeInteger(row.id) && row.id > 0;
+        return { ...order, lifecycle_status: row.lifecycle_status || 'active', archiveRowId: canArchive ? row.id : undefined };
+      })));
     }
-
-    console.warn('[GET /api/orders] Supabase returned 0 orders. Returning empty list.');
     return NextResponse.json([]);
-  } catch (error) {
-    console.error('[GET /api/orders] Error in main orders flow:', error);
-    return safeFallback(error);
+  } catch {
+    return NextResponse.json({ error: 'Orders could not be loaded. Please try again.' }, { status: 503 });
   }
 }
 
-// Wrap in additional safety: always return 200 with [] if anything throws
-async function getOrdersSafe(request: NextRequest) {
-  try {
-    return await getOrders(request);
-  } catch (err) {
-    console.error('[GET /api/orders] Unhandled error:', err);
-    return NextResponse.json([]);
-  }
-}
-
-export const GET = withErrorHandling(getOrdersSafe);
+export const GET = withErrorHandling(getOrders);
 
 // POST /api/orders - Receive Amazon Custom orders and store in Supabase immediately
 // This ensures orders are tracked in the backend even if n8n fails

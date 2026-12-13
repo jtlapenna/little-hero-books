@@ -501,6 +501,7 @@ export function buildOrderListItem(order: Order): OrderListItem {
   const phase = getPhaseForOrder(order);
   return {
     orderId: order.orderId,
+    archiveRowId: order.archiveRowId,
     platform: order.platform,
     rootOrderId: order.rootOrderId,
     isSibling: order.isSibling,
