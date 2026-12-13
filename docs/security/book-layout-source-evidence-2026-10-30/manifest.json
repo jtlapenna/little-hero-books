@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "5fb8abb8934c9b87e3044243915c9ba2635c2644869d0851e7ce9bf82f49eab2",
+  "sourceSnapshotSha256": "53dc9ab847f9e6e8c9114eefcb01ad57e175929e398d7c5cf8309f9268a5a05a",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -1025,7 +1025,7 @@
     {
       "path": "back-end/scripts/test-w2-workflow-contracts.ts",
       "kind": "source",
-      "sha256": "ffbb0eed4c7d4045fdb00ba9727c6c2b1733e1890bf486b2c6505cef7f638534"
+      "sha256": "00a8527f77dd167b70703f486ad12d395b48786bae9c473a1868b9746557c71b"
     },
     {
       "path": "back-end/scripts/test-w2a-base-input.ts",
@@ -2345,7 +2345,7 @@
     {
       "path": "scripts/w15-failure-routing.cjs",
       "kind": "source",
-      "sha256": "b9d83d38baf7af8ccce2e984bf404bb4d7c87382a2a1f4877fe2bedd9dbd21b8"
+      "sha256": "4acdca55b51eb6f1a4db789f59ed88ff5c8b6912b2ff69fe8ac17929f726355b"
     },
     {
       "path": "tools/inner-voice-placement-editor/build_final_book_candidate.py",
