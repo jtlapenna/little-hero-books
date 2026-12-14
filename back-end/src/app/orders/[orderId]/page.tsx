@@ -1456,6 +1456,13 @@ function OrderDetail() {
           </div>
         </div>
 
+        {order.isCancelled && (
+          <p role="alert" className="mb-4 rounded border border-gray-300 bg-gray-100 p-3 text-sm text-gray-900">
+            This order was cancelled in Amazon. No reminders or preview messages will be sent, and it will not be sent to print.
+            {(order.gelatoStatus || order.luluStatus || order.printSubmissionId) &&
+              ' The printer may already have it: check there and cancel it too.'}
+          </p>
+        )}
         {workflowRefreshWarning && <p role="status" className="mb-4 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{workflowRefreshWarning}</p>}
         {assemblyRetryError && <p role="alert" className="mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-900">{assemblyRetryError}</p>}
         {assemblyRetryNotice && <p role="status" className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{assemblyRetryNotice}</p>}
@@ -1913,7 +1920,7 @@ function OrderDetail() {
                 </button>
               )}
             {/* Force Regeneration Section */}
-            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
+            {!order.isCancelled && <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
               <h3 className="text-sm font-semibold text-yellow-900 mb-3">Force Regeneration</h3>
               <p className="text-xs text-yellow-800 mb-3">
                 Clear workflow status fields and trigger regeneration. This will recreate assets even if they already exist.
@@ -2021,7 +2028,7 @@ function OrderDetail() {
                   Regenerate 4
                 </button>
               </div>
-            </div>
+            </div>}
           </div>
 
           {/* Character & Book Details */}

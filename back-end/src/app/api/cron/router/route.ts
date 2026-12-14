@@ -22,6 +22,7 @@ const maxConcurrent = 5; // Match W1.1 router maxConcurrent
 
 // Amazon orders processing - import the processing function
 import { processAmazonOrders } from '../amazon-orders/route';
+import { isCancelledOrder } from '@/lib/order-cancellation';
 
 /**
  * GET /api/cron/router
@@ -147,6 +148,21 @@ export async function GET(request: NextRequest) {
       const amazonDuration = Date.now() - amazonOrdersStart;
       console.error(`[Cron Router] [${executionId}] Amazon orders check failed (${amazonDuration}ms):`, amazonError.message);
       // Continue with normal routing even if Amazon check fails
+    }
+
+    // 0a. Record Amazon cancellations before anything messages or routes an order
+    try {
+      const { syncAmazonCancellations } = await import('@/lib/amazon-cancellations');
+      const cancellations = await syncAmazonCancellations(supabase);
+      console.log(`[Cron Router] [${executionId}] Amazon cancellations:`, {
+        cancelled: cancellations.cancelled.length,
+        errors: cancellations.errors.length,
+      });
+      if (cancellations.atPrinter.length) {
+        console.warn(`[Cron Router] [${executionId}] Cancelled in Amazon but already at the printer, cancel there too:`, cancellations.atPrinter);
+      }
+    } catch (cancellationError: any) {
+      console.error(`[Cron Router] [${executionId}] Cancellation check failed:`, cancellationError.message);
     }
 
     // 0b. Process Amazon preview reminders (day-1, day-2, auto-approval message) — no extra cron
@@ -538,6 +554,7 @@ export async function GET(request: NextRequest) {
     // - Allow W2B / W3 to be regenerated even if Lulu fields exist (order may have been printed).
     // - For W4, only allow routing if: Lulu fields cleared AND (customer approval not required OR customer approved).
     const eligibleOrders = (orders || []).filter((o) => {
+      if (isCancelledOrder(o)) return false;
       const next = String(o.next_workflow || '');
       if (next !== '4' && next !== '4-aggregate') return true;
       if (ordinaryPrintRoutingBlocker(o, process.env.GELATO_DRAFT_SUBMISSION_ENABLED === 'true')) return false;

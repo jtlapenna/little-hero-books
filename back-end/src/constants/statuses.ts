@@ -81,6 +81,7 @@ export enum DisplayStatus {
   DELIVERED = 'delivered',
   ACTION_REQUIRED = 'action_required',
   MANUAL_REVIEW_REQUIRED = 'manual_review_required',
+  CANCELLED = 'cancelled', // Cancelled in Amazon: nothing further is due
   // Specific error badges
   MISSING_MANIFEST = 'missing_manifest',
   MAX_RETRIES = 'max_retries',

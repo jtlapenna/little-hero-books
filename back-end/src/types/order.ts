@@ -90,6 +90,8 @@ export interface Order {
   customerEmail?: string;
   orderDate: string;
   status: string;
+  /** Cancelled in Amazon. Printer cancellations are not included. */
+  isCancelled?: boolean;
   aiGenerationStartedAt?: string;
   aiGenerationCompletedAt?: string;
   characterHash?: string;

@@ -9,6 +9,7 @@ import { customerRevisionsRemaining } from '@/lib/customer-corrections';
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling } from '@/lib/api-wrapper';
 import { createNotFoundError, createValidationError } from '@/lib/error-handler';
+import { isCancelledOrder } from '@/lib/order-cancellation';
 import { getOrderFromSupabase, supabase } from '@/lib/supabase-client';
 import { ensureActivePreviewToken } from '@/lib/preview-tokens';
 import { ReviewStageStatus } from '@/constants/statuses';
@@ -149,6 +150,9 @@ async function handleFinalApproval(
 
   if (!orderRecord) {
     throw createNotFoundError(`Order ${orderId} not found`);
+  }
+  if (isCancelledOrder(orderRecord)) {
+    return NextResponse.json({ error: 'This order was cancelled, so no preview can be sent.' }, { status: 409 });
   }
 
   if (String(orderRecord.orderId ?? orderRecord.order_id ?? '') !== orderId && String(orderRecord.id) !== orderId) return NextResponse.json({ error: 'An exact per-book order is required' }, { status: 404 });

@@ -3,6 +3,7 @@ import { isOvernightTestOrder } from './messaging/test-order-guard';
 import { OrderStatus, ReviewStageStatus } from '@/constants/statuses';
 import { Order, ReviewStage } from '@/types/order';
 import { calculateOrderStatus } from './status-service';
+import { isCancelledOrder } from './order-cancellation';
 import { downloadManifest } from './r2-service';
 import {
   buildManifestKeyFromOrderPrefix,
@@ -246,6 +247,7 @@ export async function mapSupabaseOrderToOrder(
     lastSkipDetails: record.last_skip_details && typeof record.last_skip_details === 'object' 
       ? record.last_skip_details as { totalApproved: number; skippedByBriaStatus: number; skippedBy2BManifest: number; skippedTotal: number }
       : undefined,
+    isCancelled: isCancelledOrder(record),
     // Lifecycle status for archiving system
     lifecycle_status: record.lifecycle_status || 'active',
     assumed_delivered_at: toIsoString(record.assumed_delivered_at),

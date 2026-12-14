@@ -7,6 +7,9 @@ import { getOrderFromSupabase, supabase } from '@/lib/supabase-client';
 import { sendAmazonPreviewMessage, getAmazonOrderIdForMessaging } from '@/lib/notifications/amazon-message-center';
 import { sendD2CPreviewEmail } from '@/lib/notifications/d2c-email';
 import { isOvernightTestOrder, OVERNIGHT_TEST_SKIP_REASON } from '@/lib/messaging/test-order-guard';
+import { isCancelledOrder } from '@/lib/order-cancellation';
+import { isCancelledInAmazon, markOrderCancelled } from '@/lib/amazon-cancellations';
+import { reserveReminderSlot, type ReminderSlot } from '@/lib/notifications/reminder-limit';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -69,6 +72,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (isCancelledOrder(order)) {
+      return NextResponse.json(
+        { success: false, error: 'This order was cancelled, so no message was sent.' },
+        { status: 409, headers: corsHeaders }
+      );
+    }
+
     // Resolve delivery against the current book before either transport can run.
     const bookId = String(order.orderId ?? order.order_id ?? '');
     const exact = bookId === payload.orderId || String(order.id) === payload.orderId;
@@ -94,6 +104,17 @@ export async function POST(request: NextRequest) {
       undefined;
 
     const previewUrl = `${customerSiteUrl}/approve/${payload.token}`;
+    const isReminder = payload.reminderType !== 'initial';
+    const tooSoon = () => NextResponse.json(
+      { success: false, error: 'This customer already got a message in the last 24 hours.' },
+      { status: 429, headers: corsHeaders }
+    );
+    const recordReminder = async () => {
+      const { error } = await supabase.from('orders')
+        .update({ preview_reminder_sent: payload.reminderType, updated_at: new Date().toISOString() })
+        .eq('id', order.id);
+      if (error) console.error('[API] Reminder sent but the order was not updated');
+    };
 
     // D2C: send preview by email (sendD2CPreviewEmail logs to notification_logs when orderId is provided)
     if (platform === 'd2c') {
@@ -106,6 +127,13 @@ export async function POST(request: NextRequest) {
           { status: 400, headers: corsHeaders }
         );
       }
+      let emailSlot: ReminderSlot | null = null;
+      if (isReminder) {
+        emailSlot = await reserveReminderSlot(supabase, {
+          orderId: bookId, channel: 'email', recipient: order.customer_email.trim(), previewTokenId: active.id,
+        });
+        if (!emailSlot.allowed) return tooSoon();
+      }
       const d2cResponse = await sendD2CPreviewEmail({
         to: order.customer_email.trim(),
         previewUrl,
@@ -114,6 +142,10 @@ export async function POST(request: NextRequest) {
         orderId: bookId,
         previewTokenId: active.id,
       });
+      if (emailSlot?.allowed) {
+        await emailSlot.finish(d2cResponse.success, d2cResponse.success ? payload.reminderType : d2cResponse.error);
+        if (d2cResponse.success) await recordReminder();
+      }
       if (!d2cResponse.success) {
         return NextResponse.json(
           {
@@ -147,6 +179,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let cancelledInAmazon: boolean;
+    try {
+      cancelledInAmazon = await isCancelledInAmazon(amazonOrderId);
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Could not confirm with Amazon that this order is not cancelled. Nothing was sent.' },
+        { status: 502, headers: corsHeaders }
+      );
+    }
+    if (cancelledInAmazon) {
+      // Holding the message matters more than the record, which the next router run retries.
+      await markOrderCancelled(supabase, order).catch(() => console.error('[API] Cancellation was not recorded'));
+      return NextResponse.json(
+        { success: false, error: 'This order was cancelled in Amazon, so no message was sent.' },
+        { status: 409, headers: corsHeaders }
+      );
+    }
+
+    let slot: ReminderSlot | null = null;
+    if (isReminder) {
+      slot = await reserveReminderSlot(supabase, {
+        orderId: bookId, channel: 'amazon_message', recipient: `amazon:${amazonOrderId}`, previewTokenId: active.id,
+      });
+      if (!slot.allowed) return tooSoon();
+    }
+
     const response = await sendAmazonPreviewMessage({
       amazonOrderId,
       reminderType: payload.reminderType,
@@ -155,15 +213,21 @@ export async function POST(request: NextRequest) {
       revisionsRemaining: customerRevisionsRemaining(order.revision_count ?? 0)
     });
 
-    await logNotificationAttempt({
-      orderIdentifier: bookId,
-      previewTokenId: active.id,
-      status: response.success ? 'sent' : 'failed',
-      recipient: `amazon:${amazonOrderId}`,
-      errorMessage: response.error,
-      messageId: response.messageId,
-      documentId: response.documentId
-    });
+    if (slot?.allowed) {
+      // The reservation is this reminder's log entry.
+      await slot.finish(response.success, response.success ? payload.reminderType : response.error);
+      if (response.success) await recordReminder();
+    } else {
+      await logNotificationAttempt({
+        orderIdentifier: bookId,
+        previewTokenId: active.id,
+        status: response.success ? 'sent' : 'failed',
+        recipient: `amazon:${amazonOrderId}`,
+        errorMessage: response.error,
+        messageId: response.messageId,
+        documentId: response.documentId
+      });
+    }
 
     if (!response.success) {
       return NextResponse.json(

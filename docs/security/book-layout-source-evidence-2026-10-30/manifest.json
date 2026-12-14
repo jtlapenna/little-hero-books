@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "ce56430cfaa394cf5ec09df338f27890f08158b72881f42e12267368f6e22e66",
+  "sourceSnapshotSha256": "8e37aa3229db823e6e1aab34a8b107a75f8ae535a59cdd85cbec0ed6d170b69b",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -961,7 +961,7 @@
     {
       "path": "back-end/scripts/test-message-safety-guard.ts",
       "kind": "source",
-      "sha256": "6bc06b8543063e318c12bac0d4196f35a075f4ca0ef90771dc40139bc72ede49"
+      "sha256": "d29de6f9151e9e88fc3f48dbe459db82900682c19c7457813b40c64954184464"
     },
     {
       "path": "back-end/scripts/test-n8n-transport-worker.ts",
@@ -1161,7 +1161,7 @@
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-4/route.ts",
       "kind": "source",
-      "sha256": "421d95d274cb4ccaf27c3de5a336c83b2b923b56a4896af9ff77048b3cd7c487"
+      "sha256": "8425fd6ddcb34edad2a2b8ceffc1e5380ff7321f8181f309187ad68d6b8a85df"
     },
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/reset/route.ts",
@@ -1236,7 +1236,7 @@
     {
       "path": "back-end/src/app/api/cron/router/route.ts",
       "kind": "source",
-      "sha256": "c9dbf4c64ccd88781c840cfdc32d1f7cb59f5bb4c46a35ac0ba76469a594ab43"
+      "sha256": "475830b6aa66880e81faca95c235163b38007b1767c07983f569b2ca402ef106"
     },
     {
       "path": "back-end/src/app/api/internal/w0/build-manifest/route.ts",
@@ -1326,7 +1326,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/final-approval/route.ts",
       "kind": "source",
-      "sha256": "97d1ce9960a289960a404fcec7fd26de2685b45d6a00a843ab8306aabb074f70"
+      "sha256": "492304647597980c91a3f015638895fea3fafb5c911738461b5c6e9c6f5f89ab"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/flag/route.ts",
@@ -1336,7 +1336,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/print/route.ts",
       "kind": "source",
-      "sha256": "52423033bb83937c3f9f0a9b57c2f9d415e470f7000ee8ce1f7bfc4d3a62b0a9"
+      "sha256": "dad9357fd34b6ed8a466eb8e74c99134ee03d12ba060be9e3731fd619fa58cd2"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/queue-workflow-3/route.ts",
@@ -1381,7 +1381,7 @@
     {
       "path": "back-end/src/app/orders/[orderId]/page.tsx",
       "kind": "source",
-      "sha256": "8cae1768850a0bdfb708c63fc47dd5931d5fae8081d6b5c2873c0c0ee69a4542"
+      "sha256": "dd6677638316ce89bea5f242855b111de2a9b01a67b0ea06edd5b8fbb91d722d"
     },
     {
       "path": "back-end/src/components/assets/asset-grid.tsx",
@@ -1401,7 +1401,7 @@
     {
       "path": "back-end/src/components/orders/orders-table.tsx",
       "kind": "source",
-      "sha256": "e84a1f1d51569394b5a2cbfef232f8b715cdc673dc10616c39ce20b37686a801"
+      "sha256": "07daf0e2c9254a6a05d9a1ed8ec0daf6c7798a78eb1736640a1ef1f28ced24c1"
     },
     {
       "path": "back-end/src/components/orders/review-queue.tsx",
@@ -1916,7 +1916,7 @@
     {
       "path": "back-end/src/lib/order-mapper.ts",
       "kind": "source",
-      "sha256": "d3bc8ad394926bf7de136dae32aa29437afdeafb8dbc1b5091c6f9ddaa75e9d2"
+      "sha256": "8b28a86d28075ffcebc848f5630a0ea9c8666256f54ec5a681eec6cf013e1722"
     },
     {
       "path": "back-end/src/lib/order-reset.ts",
@@ -2051,7 +2051,7 @@
     {
       "path": "back-end/src/types/order.ts",
       "kind": "source",
-      "sha256": "6a915cdb364a782f749dcfedf226f4c6cf030877a7debffc1fe0c1313391f2a8"
+      "sha256": "98c1752c11223e01d5e870cea782a3e8193e350c552e09f2ceac12f5c26ff2af"
     },
     {
       "path": "back-end/tsconfig.gelato-admission-settlement.json",

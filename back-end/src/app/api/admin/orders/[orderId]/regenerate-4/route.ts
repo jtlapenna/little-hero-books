@@ -3,6 +3,7 @@ import { requiresW3ClaimRecovery } from '@/lib/w3-claim-recovery';
 import { heldW2AFailure } from '@/lib/w2a-execution-failure';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrderFromSupabase, supabase } from '@/lib/supabase-client';
+import { isCancelledOrder } from '@/lib/order-cancellation';
 import { hasExistingGelatoSubmission } from '@/lib/books/gelato-consumer-policy';
 import {
   appendWorkflowJobEvent,
@@ -230,6 +231,9 @@ export async function POST(
     if (heldW2AFailure(currentOrder)) return NextResponse.json({ error: 'Resolve the W2A failure in W2A Recovery before regeneration' }, { status: 409 });
 
     const orderRecord = currentOrder as Regenerate4OrderRecord;
+    if (isCancelledOrder(orderRecord)) {
+      return NextResponse.json({ error: 'This order was cancelled, so it cannot be sent to print again.' }, { status: 409 });
+    }
     if (hasExistingGelatoSubmission(orderRecord as Record<string, unknown>)) {
       return NextResponse.json(
         { error: 'Existing Gelato submission must be inspected or recovered before Regenerate 4' },
