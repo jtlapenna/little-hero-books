@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "57e57b52df72a7f0380c0a0628b7d9c7040cde9db6ea5f3f5fb89e62d33e5fdf",
+  "sourceSnapshotSha256": "779071ec925dea4e47654f8231e5287d0a4e3bb9c4e2ed7f0aa64ee3f733c8fd",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -711,7 +711,7 @@
     {
       "path": "back-end/scripts/test-book-operator-transitions.ts",
       "kind": "source",
-      "sha256": "3b4db184cf3d27815995f5788e5e03cd666858905e5fbb5849046858edf79464"
+      "sha256": "4816949433ead65e4349b5dc27d322fac1e11a151e18b234206d23d38194d3d9"
     },
     {
       "path": "back-end/scripts/test-book-reassembly.ts",
@@ -1526,7 +1526,7 @@
     {
       "path": "back-end/src/lib/approval-store.ts",
       "kind": "source",
-      "sha256": "a268228ce29818c84041b362da6f766393741dcc6732d74253e87c887acff1ba"
+      "sha256": "74d716ec3ec929018008c764391c7e93e1c1e5c3a70b3c57171c26386e419813"
     },
     {
       "path": "back-end/src/lib/book-assembly-queue.ts",
