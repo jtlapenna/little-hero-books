@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 // Synthetic database, storage and image model. No request leaves this process.
@@ -21,11 +22,11 @@ async function main() {
     pronouns: 'she/her', favoriteColor: 'pink', animalGuide: 'unicorn', clothingStyle: 'dress',
   };
 
-  const { loadBundledBookConfig } = await import('../src/lib/books/load-book-config');
   const { buildW0RunManifestFromConfig } = await import('../src/lib/books/build-run-manifest');
-  const config = loadBundledBookConfig({ bookId });
+  // Shaped like a live marketplace order: its format and version differ from the defaults.
+  const config = JSON.parse(readFileSync('src/lib/books/configs/book-finding-our-inner-voice/v15.json', 'utf8'));
   const intake = buildW0RunManifestFromConfig(config, {
-    orderId, platform: 'd2c', formatId: config.defaultFormatId, characterHash,
+    orderId, rootOrderId: orderId, amazonOrderId: orderId, platform: 'amazon', formatId: 'amazon', customerApprovalRequired: true, characterHash,
     input: { characterSpecs, bookSpecs: { testMode: true } },
   });
 
