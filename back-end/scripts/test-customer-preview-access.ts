@@ -128,6 +128,11 @@ async function main() {
     assert.match(dtoResponse.headers.get('cache-control')!, /private.*no-store/);
     const dto = await dtoResponse.json(); assert.equal(dto.ready, true);
     assert.deepEqual(dto.pages.map((page: { pageLabel: string }) => page.pageLabel), ['p00', 'p01']);
+    assert.ok(dto.pages.every((page: { isBlank?: boolean }) => page.isBlank === undefined), 'pages with content are not marked blank');
+    reset(); (manifest.manifest as Row).pagePlan = [{ index: 0, label: 'p00', type: 'dedication' }, { index: 1, label: 'p01', type: 'blank' }];
+    const blankDto = await (await getFiles()).json(); assert.equal(blankDto.ready, true);
+    assert.deepEqual(blankDto.pages.map((page: { isBlank?: boolean }) => page.isBlank ?? false), [false, true]);
+    reset();
     assert.ok(dto.coverImageUrl); assert.ok(!JSON.stringify(dto).includes('PRIVATE-'));
     const image = new URL(dto.pages[0].imageUrl, 'https://admin.example.test');
     const imageKey = image.pathname.slice('/api/assets/'.length);
@@ -289,6 +294,7 @@ async function main() {
     vm.runInContext(`let orderData={orderId:${JSON.stringify(id)}};let previewFilesTimer=null,previewFilesExpiresAt=0,refreshingPreviewFiles=false,previewAccessEnded=false,previewApprovalAllowed=true,previewPagesLoaded=false,statusPollInterval=null;let spreads=[],currentInitialSpread=0,bookViewerReady=true;const BOOK_VIEWER_EVENT='preview-test',bookViewerWrapper=null,previewContent={style:{}};${functions}`, sandbox);
     const loaded = await vm.runInContext(`loadPages(${JSON.stringify(id)})`, sandbox);
     assert.deepEqual(loaded.pages.map((entry: { pageLabel: string }) => entry.pageLabel), ['p00', 'p01']); assert.equal(loaded.ready, true); assert.ok(timer);
+    assert.ok(loaded.pages.every((entry: { isBlank?: boolean }) => entry.isBlank === false), 'loader passes the blank marker to the viewer');
     await vm.runInContext('refreshPreviewFiles()', sandbox);
     assert.equal(events.at(-1)?.detail.preservePosition, true);
     assert.ok(events.at(-1)?.detail.spreads.length);

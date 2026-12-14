@@ -4,6 +4,8 @@ import {
   finalizeW2ABaseResult,
   type FinalizeW2ABaseResultOutput,
 } from '@/lib/books';
+import { keptBaseMarkerKey, unusedBaseKey } from '@/lib/books/kept-base';
+import { headObject, R2_PUBLIC_BUCKET } from '@/lib/r2-client';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,6 +69,14 @@ export async function POST(request: NextRequest) {
 
   try {
     const response = finalizeW2ABaseResultResponse(body);
+    // A failed lookup throws, so a kept base is never overwritten by guesswork.
+    const marker = await headObject(R2_PUBLIC_BUCKET, keptBaseMarkerKey(response.baseCharacterKey));
+    if (marker.ok) {
+      return NextResponse.json({
+        ...response,
+        __meta: { ...response.__meta, storageKey: unusedBaseKey(response.baseCharacterKey), keptBase: true },
+      });
+    }
     return NextResponse.json(response);
   } catch (error: unknown) {
     console.error('[Internal W2A Finalize Base Result] Error:', error);

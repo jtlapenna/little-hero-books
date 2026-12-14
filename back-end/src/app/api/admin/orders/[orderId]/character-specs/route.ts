@@ -3,8 +3,8 @@ import { requireAdminAuth } from '@/lib/admin-auth';
 import { putObject, R2_ORDERS_BUCKET } from '@/lib/r2-client';
 import { getOrderFromSupabase, supabase } from '@/lib/supabase-client';
 import { downloadManifest } from '@/lib/r2-service';
+import { finishedBookIssue } from '@/lib/w2a-fresh-run';
 import {
-  buildManifestKeyCandidates,
   buildManifestKeyFromOrderPrefix,
   buildManifestKeyHintOptionsFromOrderLike,
   resolveOrderPathContext,
@@ -15,12 +15,11 @@ export const dynamic = 'force-dynamic';
 /**
  * PATCH /api/admin/orders/[orderId]/character-specs
  *
- * Updates character_specs, rebuilds 1-manifest, and optionally triggers
- * regeneration from W2A — single action for customer revision handling.
+ * Updates character_specs and rebuilds 1-manifest. To redraw the art afterwards,
+ * call regenerate-2a.
  *
- * Body: { specs: Partial<CharacterSpecs>, regenerate?: boolean }
- *   specs       — fields to merge into existing character_specs (e.g. { skinTone: "brown-deep" })
- *   regenerate  — if true (default), resets order state to re-run from W2A
+ * Body: { specs: Partial<CharacterSpecs> }
+ *   specs — fields to merge into existing character_specs (e.g. { skinTone: "brown-deep" })
  */
 export async function PATCH(
   request: NextRequest,
@@ -34,14 +33,14 @@ export async function PATCH(
     return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
   }
 
-  let body: { specs?: Record<string, unknown>; regenerate?: boolean };
+  let body: { specs?: Record<string, unknown> };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const { specs, regenerate = true } = body;
+  const { specs } = body;
   if (!specs || typeof specs !== 'object' || Object.keys(specs).length === 0) {
     return NextResponse.json({ error: 'specs object is required and must not be empty' }, { status: 400 });
   }
@@ -67,47 +66,31 @@ export async function PATCH(
     }
     const merged = { ...existing, ...specs };
 
-    // 3. Build update payload
-    const now = new Date().toISOString();
-    const updateData: Record<string, unknown> = {
-      character_specs: merged,
-      updated_at: now,
-    };
-
-    if (regenerate) {
-      Object.assign(updateData, {
-        next_workflow: '2A',
-        execution_status: 'ready_for_processing',
-        queued_at: now,
-        started_at: null,
-        current_workflow: null,
-        workflow_step: 'order_intake',
-        manifest_2a_url: '',
-        manifest_2b_url: '',
-        manifest_3_url: '',
-        final_book_url: '',
-        cover_image_url: '',
-        status: 'queued_for_processing',
-        error_message: null,
-        error_type: null,
-        retry_count: 0,
-        last_error_at: null,
-        next_retry_at: null,
-      });
+    // A finished book keeps the details it was drawn from.
+    const finished = finishedBookIssue(order as Record<string, unknown>);
+    if (finished) {
+      return NextResponse.json({ error: finished }, { status: 409 });
     }
 
-    // 4. Update Supabase
+    const manifestHints = buildManifestKeyHintOptionsFromOrderLike(order as Record<string, unknown>);
+    const perBookId = String((order as any).orderId ?? (order as any).order_id ?? orderId).trim();
+    const { bookId, orderPrefix } = resolveOrderPathContext(perBookId, manifestHints);
+    const manifestKey = buildManifestKeyFromOrderPrefix(orderPrefix, '1');
+    // A v3 intake file is what every later run starts from. The rebuild below would replace it
+    // with one those runs cannot use, so leave such an order exactly as it is.
+    if ((await downloadManifest(manifestKey))?.schema === 'lhb.run-manifest@v3') {
+      return NextResponse.json({ error: 'This order\'s details are locked to the intake saved when it arrived, so they cannot be edited here. Nothing was changed.' }, { status: 409 });
+    }
+
+    // 3. Update Supabase. Redrawing the art is Regenerate 2A's job, with its own checks.
+    const now = new Date().toISOString();
     const { error: updateError } = await supabase
       .from('orders')
-      .update(updateData as never)
+      .update({ character_specs: merged, updated_at: now } as never)
       .eq('id', rowId);
     if (updateError) throw updateError;
 
-    // 5. Rebuild 1-manifest in R2 with updated specs
-    const perBookId = String((order as any).orderId ?? (order as any).order_id ?? orderId).trim();
-    const manifestHints = buildManifestKeyHintOptionsFromOrderLike(order as Record<string, unknown>);
-    const { bookId, orderPrefix } = resolveOrderPathContext(perBookId, manifestHints);
-    const manifestKey = buildManifestKeyFromOrderPrefix(orderPrefix, '1');
+    // 4. Rebuild 1-manifest in R2 with updated specs
     let manifestRebuilt = false;
     try {
       const manifest = {
@@ -144,54 +127,12 @@ export async function PATCH(
       console.error('[character-specs] Failed to rebuild 1-manifest:', e);
     }
 
-    // 6. If regenerating, also clear 2A manifest bria fields (same as regenerate-2a)
-    let manifest2aCleared = false;
-    if (regenerate) {
-      try {
-        const key2aCandidates = buildManifestKeyCandidates(perBookId, '2a', manifestHints);
-        for (const key2a of key2aCandidates) {
-          const m2a = await downloadManifest(key2a).catch(() => null);
-          if (!m2a || !Array.isArray(m2a.entries)) {
-            continue;
-          }
-
-          let modified = false;
-          for (const entry of m2a.entries) {
-            if (entry.briaStatusUrl || entry.briaRequestId || entry.bgRemovedKey || entry.bgRemovedImageUrl) {
-              delete entry.briaStatusUrl;
-              delete entry.briaRequestId;
-              delete entry.bgRemovedKey;
-              delete entry.bgRemovedImageUrl;
-              modified = true;
-            }
-            if (entry.needsReview !== undefined || entry.reviewReason || entry.isFlagged !== undefined) {
-              entry.needsReview = false;
-              entry.reviewReason = null;
-              entry.isFlagged = false;
-              modified = true;
-            }
-          }
-          if (modified) {
-            await putObject(R2_ORDERS_BUCKET, key2a, JSON.stringify(m2a, null, 2), 'application/json');
-            manifest2aCleared = true;
-          }
-          break;
-        }
-      } catch (e: unknown) {
-        console.error('[character-specs] Failed to clear 2A manifest:', e);
-      }
-    }
-
     return NextResponse.json({
       success: true,
       orderId: perBookId,
       updatedSpecs: merged,
       manifestRebuilt,
-      manifest2aCleared,
-      regenerateQueued: regenerate,
-      message: regenerate
-        ? 'Character specs updated. Order queued for W2A regeneration.'
-        : 'Character specs updated (no regeneration triggered).',
+      message: 'Character specs updated.',
     });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);

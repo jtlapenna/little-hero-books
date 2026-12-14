@@ -1,7 +1,7 @@
 import { isPreviewImageKey, createPreviewImageGrant } from './preview-file-grants';
 
 type JsonRecord = Record<string, unknown>;
-type PreviewPage = { pageNumber: number; pageLabel: string; imageUrl: string };
+type PreviewPage = { pageNumber: number; pageLabel: string; imageUrl: string; isBlank?: true };
 const record = (value: unknown): JsonRecord => value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {};
 const label = (value: unknown): string | null => {
   if (typeof value !== 'string') return null;
@@ -68,7 +68,11 @@ export async function buildCustomerPreviewFiles(raw: unknown, prefix: string, to
     expiresAt = !expiresAt || signed.expiresAt < expiresAt ? signed.expiresAt : expiresAt;
     return `/api/assets/${key}?previewGrant=${encodeURIComponent(signed.grant)}`;
   };
-  for (const [pageLabel, page] of entries) pages.push({ pageNumber: page.pageNumber, pageLabel, imageUrl: await imageUrl(page.key) });
+  for (const [pageLabel, page] of entries) pages.push({
+    pageNumber: page.pageNumber, pageLabel, imageUrl: await imageUrl(page.key),
+    // Deliberate blanks come from the page plan, so the viewer can say so.
+    ...(planByLabel.get(pageLabel)?.type === 'blank' ? { isBlank: true as const } : {}),
+  });
   const coverImageUrl = validCover ? await imageUrl(validCover) : null;
   const summary = record(manifest.summary ?? outer.summary);
   const ready = !customerPreviewHasReviewFlags(raw) && expected.size > 0 && !invalid && !!validCover && pages.length > 0 && [...expected].every((key) => selected.has(key)) && summary.readyForBook !== false && manifest.testOnly !== true && outer.testOnly !== true;

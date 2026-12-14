@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { AssetGrid } from '@/components/assets/asset-grid';
+import { BaseCharacterActions } from '@/components/stages/base-character-actions';
 import { CheckCircle, Play, X, Info } from 'lucide-react';
 import { setFlaggedCount } from '@/lib/review-state';
 import { Order } from '@/types/order';
@@ -1285,6 +1286,7 @@ export function PreBriaStage({ orderId, order, isApproved, onApprove, onInitiate
             isApproved={true}
             isReplacing={isReplacing}
           />
+          <BaseCharacterActions orderId={orderId} onChanged={async () => { await onRefresh?.(); }} />
 
           {/* Poses Section */}
           <AssetGrid

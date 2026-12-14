@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "4a82fc38a7db65c90ff5b394247813dc0d63734f4808efb8ac4601e509773b09",
+  "sourceSnapshotSha256": "779071ec925dea4e47654f8231e5287d0a4e3bb9c4e2ed7f0aa64ee3f733c8fd",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -366,7 +366,7 @@
     {
       "path": ".github/workflows/check-production-build.yml",
       "kind": "source",
-      "sha256": "9e145ab0fa7b316d5ecbd6fb92bf7bb46558206925e7bd5481f56ba1edec808d"
+      "sha256": "c408c7fa03fefb0c61702e1796d8c2b3fc6a9f947ab2e7ea62ff5ad70f36f604"
     },
     {
       "path": ".github/workflows/check-workflow-export-secrets.yml",
@@ -391,7 +391,7 @@
     {
       "path": "back-end/package.json",
       "kind": "source",
-      "sha256": "7f518199da457e3368170aa49ac33674166051b6e40fe4291485955c1f3e64db"
+      "sha256": "cba4004ab8aa83339666ac56678df9b36636659d0d7dfcbfbc4c5cd12d715545"
     },
     {
       "path": "back-end/scripts/assemble-final-book-proof.ts",
@@ -656,7 +656,7 @@
     {
       "path": "back-end/scripts/test-admin-auth.ts",
       "kind": "source",
-      "sha256": "0066f369a49b19ab6b9fc7cc2785b6d090febf58e5092bd0123741c3656918c0"
+      "sha256": "ed3ac61141c0a41943e505e9e6e0089c195acda80fd6a56e413b7cf15c6eb29c"
     },
     {
       "path": "back-end/scripts/test-admin-login.ts",
@@ -711,7 +711,7 @@
     {
       "path": "back-end/scripts/test-book-operator-transitions.ts",
       "kind": "source",
-      "sha256": "3abfdeb8ee387fe1f3c867998bc165345b6868927c29a74b22e8dc1d3a65620d"
+      "sha256": "4816949433ead65e4349b5dc27d322fac1e11a151e18b234206d23d38194d3d9"
     },
     {
       "path": "back-end/scripts/test-book-reassembly.ts",
@@ -1056,12 +1056,12 @@
     {
       "path": "back-end/scripts/test-w2a-base-input.ts",
       "kind": "source",
-      "sha256": "08ed3375f22c1d28f5e8893b9ce0faede51fa07085e2d8919eb5f7c9424c00da"
+      "sha256": "bba35bf6dc48d5e6d7f5b8a935ca90e9258b120d59e52bcc80bf144f5c8b494e"
     },
     {
       "path": "back-end/scripts/test-w2a-failure-recovery.ts",
       "kind": "source",
-      "sha256": "97c0050a2e1d39f14b952eb7bd57e2e1655cc7026cdc89331b7ba822cf0d56c6"
+      "sha256": "6e50cb948336548bb7b29efe4a2876cfdfa0631c7a7d4940d3c3bfcb8b014408"
     },
     {
       "path": "back-end/scripts/test-w2a-frozen-generation-input.ts",
@@ -1146,7 +1146,7 @@
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-2a/route.ts",
       "kind": "source",
-      "sha256": "7441cb7a779cc00bc5e7b7327f404ec59d536cb2c641e2bcf5336618430915cd"
+      "sha256": "ccbfeab3cc27988883d2c708718c15feda36e6d627304f37119a5455556c0640"
     },
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-2b/route.ts",
@@ -1246,7 +1246,7 @@
     {
       "path": "back-end/src/app/api/internal/w2a/bootstrap-manifest/route.ts",
       "kind": "source",
-      "sha256": "3b66e998d4e2e427f9778d05012843085771b2791498f67696bd8b045d0c5251"
+      "sha256": "3e5f37b0b13ecc16dc0c9b3cd4506d3c951b2201f7aac2bafaad1c217c731c89"
     },
     {
       "path": "back-end/src/app/api/internal/w2a/build-base-input/route.ts",
@@ -1326,7 +1326,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/final-approval/route.ts",
       "kind": "source",
-      "sha256": "5e4999bf6083a900532d06011c94926eff836742624298910b40a143a408a836"
+      "sha256": "6bb3d509e87574937b24d3dd1cb0779e70a3c33e0dca4ca413ed8a5cff49ab9f"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/flag/route.ts",
@@ -1381,7 +1381,7 @@
     {
       "path": "back-end/src/app/orders/[orderId]/page.tsx",
       "kind": "source",
-      "sha256": "57f483aed8743e142c2bad5beb5b5fb6cd9b84dcfb0eb04d404e6945f736cf87"
+      "sha256": "8cae1768850a0bdfb708c63fc47dd5931d5fae8081d6b5c2873c0c0ee69a4542"
     },
     {
       "path": "back-end/src/components/assets/asset-grid.tsx",
@@ -1431,7 +1431,7 @@
     {
       "path": "back-end/src/components/stages/post-pdf-stage.tsx",
       "kind": "source",
-      "sha256": "f7d4b766bb7bd48cd33fe3177b049ca3014d9d3d8348bd1336b9cef3933e543b"
+      "sha256": "5be3679a662497b5a4c8262baa5c6afe9d4a91498274a91b874c679462accc58"
     },
     {
       "path": "back-end/src/components/stages/workflow-test-print-review.tsx",
@@ -1536,12 +1536,12 @@
     {
       "path": "back-end/src/lib/book-review-invalidation.ts",
       "kind": "source",
-      "sha256": "cf1717d58c4d31d2dbdb313dfd855f4fd08fd8e163b5a4f3686ae3a4ed65ac96"
+      "sha256": "58ad8cd0ac5e6ad97dc50b7c52d38b59a4965ad32fe3c3650fe34bd4edea3e92"
     },
     {
       "path": "back-end/src/lib/book-review-ownership.ts",
       "kind": "source",
-      "sha256": "cc54f7696d75b434ec8599ebed0da7c16c79e510cb6269cb2fc595ddaf94bb8e"
+      "sha256": "8c207a1743b9d64b64c41761faab4afffb442467c41a2a5e16c3af4533593e90"
     },
     {
       "path": "back-end/src/lib/books/animal-placement.ts",
@@ -1831,12 +1831,12 @@
     {
       "path": "back-end/src/lib/books/w2a-base-input.ts",
       "kind": "source",
-      "sha256": "5e0458e10098d1631da4283d081c44fe425802a04062ffb0d6f9e67d03988195"
+      "sha256": "a7ebdfaa31c6bb8ff1996175cc04b71a64823e2c61957541abf6ef0ee2b185e6"
     },
     {
       "path": "back-end/src/lib/books/w2a-bootstrap-retry.ts",
       "kind": "source",
-      "sha256": "ee0f4d35ceb2cba4671201f1cdf09016b6c90c6c3befa520b13b962af55430da"
+      "sha256": "918b03edce7c8244a256db8325fa59c7c83bbaaaea4d0048f1566bb3f747e3a0"
     },
     {
       "path": "back-end/src/lib/books/w2a-frozen-input.ts",
@@ -1901,7 +1901,7 @@
     {
       "path": "back-end/src/lib/customer-preview-files.ts",
       "kind": "source",
-      "sha256": "2c95a8daa17a588c0b709cc196bb363769a5c78e0cd45b953eb3e844c2c1a17b"
+      "sha256": "b460627d19c545dd011292731405651bb75a036b8f00b056bddf8f09fd11e8cd"
     },
     {
       "path": "back-end/src/lib/messaging/test-order-guard.ts",

@@ -155,8 +155,10 @@ async function main(): Promise<void> {
     for (const prompt of [base.userPromptText, base.systemInstructionText]) {
       assert(prompt.includes('Both feet MUST wear matching light blue low-top sneakers with white toe caps and white soles, as in IMAGE A'), 'Require the reference sneakers for both outfits');
       assert(prompt.includes('Show both shoes completely') && prompt.includes('No bare feet'), 'Reject cropped or missing shoes');
+      assert(/exact stance, body angle, head tilt and gaze, and its eye design/.test(prompt), 'Inner Voice base must lock the reference stance and eyes');
     }
   }
+  assert(bookTwoBuilt.userPromptText.includes('Length and shape: Short curls on top'), 'State the hair length in words');
   assert(!bookTwoBuilt.userPromptText.includes('low-top sneakers'), 'Other books keep their own footwear');
   assert(!bookTwoBuilt.userPromptText.includes('small filled triangular nose'), 'Other books keep their own face design');
 

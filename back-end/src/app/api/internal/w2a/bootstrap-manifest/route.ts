@@ -64,7 +64,7 @@ export async function buildValidatedW2ABootstrapManifest(
   const canonicalBody = reconcileFrozenW2AInput(body, normalized);
   // Recovery evidence is server state, never part of the book's frozen bootstrap content.
   const details = failureRecord(canonicalBody.orderDetails ?? orderContext.orderDetails);
-  if (details) { const clean = { ...details }; delete clean[W2A_FAILURE_KEY]; delete clean._w2a_parent_claim; canonicalBody.orderDetails = clean; }
+  if (details) { const clean = { ...details }; delete clean[W2A_FAILURE_KEY]; delete clean._w2a_parent_claim; delete clean._w2a_fresh_run; delete clean._w2a_previous_failure; canonicalBody.orderDetails = clean; }
   const built = buildW2ABootstrapManifest(canonicalBody);
   if (extractManifestKey(built.oneManifestUrl) !== key) {
     throw new Error('W2A bootstrap selected another W0 manifest');

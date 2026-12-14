@@ -28,6 +28,7 @@ import {
   resolveReviewPageContext,
 } from '@/lib/books/review-page-plan';
 import { resolveOrderPathContext } from '@/lib/order-paths';
+import { ReopenAfterCorrection } from './reopen-after-correction';
 
 const PDFJS_VERSION = '5.4.394';
 let pdfjsLibSingleton: typeof import('pdfjs-dist') | null = null;
@@ -86,7 +87,7 @@ interface PostPdfStageProps {
   order: Order;
   isApproved: boolean;
   onApprove: (nextStatus: 'approved' | 'pending') => void;
-  onInitiateWorkflow: () => void;
+  onInitiateWorkflow: (options?: { notifyCustomer?: boolean }) => void;
   onRefresh?: () => void;
   finalApprovalResult?: FinalApprovalStateProps | null;
   finalApprovalError?: string | null;
@@ -2050,6 +2051,8 @@ export function PostPdfStage({
               {existingGelato ? (order.gelatoOrderType === 'draft' ? 'W4 created a held draft. Open Print Status to find it in Gelato and review it before printing.' : 'This book has a saved Gelato submission. Check its status before taking further action.') : preparingGelato
                 ? (order.executionStatus === 'processing' ? 'W4 is preparing the print file. Printing will wait for your review in Gelato.' : 'W4 is queued. The workflow router starts print preparation. No second submission is needed.') : showPrintAction
                 ? (order.isWorkflowTest ? 'The customer approved the preview. Prepare the print PDF and quote; submission stays held for your separate review.' : order?.printProvider === 'gelato' ? `The customer approved the preview. Create ${printBookCount > 1 ? `${printBookCount} held drafts` : 'a held draft'} for review before printing.` : `The customer approved the preview. Queue ${printBookCount > 1 ? `all ${printBookCount} books` : 'this order'} for print production.`)
+                : isApproved && customerApprovalStatus === 'revision_requested'
+                ? 'The customer asked for a correction. Change the book if it needs it, then re-open approval below.'
                 : isApproved && notificationWasSent
                 ? 'Customer preview was sent. Wait for customer approval before printing.'
                 : isApproved && deliveryUnverified
@@ -2096,7 +2099,7 @@ export function PostPdfStage({
                   )}
                   {sendingToPrint || printActionPending ? 'Sending...' : printActionLabel}
                 </button>
-              ) : (
+              ) : customerApprovalStatus === 'revision_requested' ? null : (
               <button
                 onClick={() => {
                   if (!deliveryUnverified || window.confirm('Delivery could not be verified. Send the preview now?')) {
@@ -2174,6 +2177,13 @@ export function PostPdfStage({
         <p>The preview request needs confirmation. Refresh the order to check its link and notification status.</p>
         <button type="button" className="mt-1 min-h-11 font-semibold underline" onClick={() => void onRefresh?.()}>Refresh order status</button>
       </div>}
+      {order.customerApprovalStatus === 'revision_requested' && order.manifest3Url && (
+        <ReopenAfterCorrection
+          disabled={Boolean(bookReviewOwnershipIssue(order)) || approvalRefreshRequired || finalApprovalIsLoading}
+          onReopen={(notifyCustomer) => onInitiateWorkflow({ notifyCustomer })}
+        />
+      )}
+
       {(finalApprovalError || finalApprovalResult || order.customerApprovalStatus || hasExistingPreview) && (
         <div className="mt-4 space-y-4">
           {finalApprovalError && (
