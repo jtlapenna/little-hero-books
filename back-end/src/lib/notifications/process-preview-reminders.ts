@@ -1,16 +1,18 @@
 import { customerRevisionsRemaining } from '@/lib/customer-corrections';
 /**
- * Process preview reminders: send reminder-day-1, reminder-day-2, or auto-approval
- * message via Amazon Message Center for orders in "pending" approval.
+ * Process preview reminders: send reminder-day-1 or reminder-day-2 for orders in
+ * "pending" approval (Amazon Message Center, or email for D2C).
  *
  * Designed to run from the router cron (no extra Vercel cron needed).
- * Uses PREVIEW_AUTO_APPROVAL_HOURS (default 72) for 24h / 48h / 72h buckets.
+ * 24h and 48h send; from PREVIEW_AUTO_APPROVAL_HOURS (default 72) nothing is sent. Nothing approves
+ * an order automatically, so no message may say that it has.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getActivePreviewToken as realGetActivePreviewToken } from '@/lib/preview-tokens';
 import { sendAmazonPreviewMessage as realSendAmazonPreviewMessage, getAmazonOrderIdForMessaging } from '@/lib/notifications/amazon-message-center';
 import { sendD2CPreviewEmail as realSendD2CPreviewEmail } from '@/lib/notifications/d2c-email';
+import { amazonPreviewMessagingEnabled } from '@/lib/notifications/amazon-messaging-enabled';
 import { isOvernightTestOrder, OVERNIGHT_TEST_SKIP_REASON } from '@/lib/messaging/test-order-guard';
 
 const REMINDER_HOURS_DAY_1 = 24;
@@ -64,9 +66,7 @@ export async function processPreviewReminders(
       ? hoursFromEnv
       : 72;
   
-  const amazonNotificationsEnabled =
-    (process.env.AMAZON_PREVIEW_NOTIFICATIONS_ENABLED ?? '').trim().toLowerCase() === 'true' ||
-    process.env.VERCEL_ENV === 'production';
+  const amazonNotificationsEnabled = amazonPreviewMessagingEnabled();
 
   const skippedReasons: Record<string, number> = {};
   const addSkipReason = (reason: string) => {
@@ -167,7 +167,7 @@ export async function processPreviewReminders(
       addSkipReason('already_approved');
       continue;
     }
-    const recordSent = async (kind: 'auto-approval' | 'reminder-day-1' | 'reminder-day-2') => {
+    const recordSent = async (kind: 'reminder-day-1' | 'reminder-day-2') => {
       const { data, error } = await supabase.from('orders')
         .update({ preview_reminder_sent: kind, updated_at: new Date().toISOString() })
         .eq('id', row.id).eq('customer_approval_status', 'pending')
@@ -180,41 +180,9 @@ export async function processPreviewReminders(
 
     try {
       if (hoursSince >= effectiveHours) {
-        if (sent === 'auto-approval') continue;
-        if (d2c) {
-          if (!row.customer_email?.trim()) {
-            result.errors.push(`Order ${orderId}: D2C order missing customer_email`);
-            continue;
-          }
-          const response = await sendD2CPreviewEmail({
-            previewTokenId: token.id,
-            to: row.customer_email.trim(),
-            previewUrl,
-            childName,
-            reminderType: 'auto-approval',
-            orderId,
-          });
-          if (response.success) {
-            result.sent += 1;
-            await recordSent('auto-approval');
-          } else {
-            result.errors.push(`Order ${orderId} auto-approval email: ${response.error}`);
-          }
-        } else if (amazonOrderId && amazonNotificationsEnabled) {
-          const response = await sendAmazonPreviewMessage({
-            amazonOrderId,
-            reminderType: 'auto-approval',
-            previewUrl,
-            childName,
-            revisionsRemaining,
-          });
-          if (response.success) {
-            result.sent += 1;
-            await recordSent('auto-approval');
-          } else {
-            result.errors.push(`Order ${orderId} auto-approval message: ${response.error}`);
-          }
-        }
+        // The customer still has to approve; a person has to follow up from here.
+        result.skipped += 1;
+        addSkipReason('review_window_ended');
         continue;
       }
 

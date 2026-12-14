@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "779071ec925dea4e47654f8231e5287d0a4e3bb9c4e2ed7f0aa64ee3f733c8fd",
+  "sourceSnapshotSha256": "ce56430cfaa394cf5ec09df338f27890f08158b72881f42e12267368f6e22e66",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -961,7 +961,7 @@
     {
       "path": "back-end/scripts/test-message-safety-guard.ts",
       "kind": "source",
-      "sha256": "f72cb6926d4a9b049deca891e866af43ca7dcf25dc13a172d78e21f2ff8fe9eb"
+      "sha256": "6bc06b8543063e318c12bac0d4196f35a075f4ca0ef90771dc40139bc72ede49"
     },
     {
       "path": "back-end/scripts/test-n8n-transport-worker.ts",
@@ -1326,7 +1326,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/final-approval/route.ts",
       "kind": "source",
-      "sha256": "6bb3d509e87574937b24d3dd1cb0779e70a3c33e0dca4ca413ed8a5cff49ab9f"
+      "sha256": "97d1ce9960a289960a404fcec7fd26de2685b45d6a00a843ab8306aabb074f70"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/flag/route.ts",

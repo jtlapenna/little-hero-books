@@ -17,6 +17,7 @@ import { sendAmazonPreviewMessage, getAmazonOrderIdForMessaging } from '@/lib/no
 import { sendD2CPreviewEmail } from '@/lib/notifications/d2c-email';
 import { isOvernightTestOrder, OVERNIGHT_TEST_SKIP_MESSAGE, OVERNIGHT_TEST_SKIP_REASON } from '@/lib/messaging/test-order-guard';
 import { resolveAmazonSpApiEnv } from '@/lib/amazon-sp-api';
+import { amazonPreviewMessagingEnabled } from '@/lib/notifications/amazon-messaging-enabled';
 
 interface FinalApprovalPayload {
   reviewer?: string;
@@ -249,33 +250,14 @@ async function handleFinalApproval(
     };
   }
 
-  // Check if notifications are enabled (handle whitespace and case variations)
-  // Try multiple ways to read the env var (Next.js can cache env vars)
-  // IMPORTANT: In Vercel, env vars must be set in Project Settings → Environment Variables
-  // and the deployment must be rebuilt after adding them
-  // 
-  // WORKAROUND: If the env var isn't set, default to enabled in production (force redeploy)
-  // This is a workaround for Vercel env var not being available despite being set in UI
   const rawEnvVar = process.env.AMAZON_PREVIEW_NOTIFICATIONS_ENABLED || 
                     process.env.NEXT_PUBLIC_AMAZON_PREVIEW_NOTIFICATIONS_ENABLED ||
                     null;
   const envValue = rawEnvVar?.trim().toLowerCase();
-  
-  // Default to enabled in production if not explicitly set (since user has it set in Vercel UI)
-  // This is a workaround for Vercel env var not being available despite being set
-  // Note: isProduction is already declared above (line 83), reusing it here
   const sandboxModeRaw = process.env.AMAZON_SANDBOX_MODE?.trim().toLowerCase();
   const sandboxMode = sandboxModeRaw === 'true';
-  
-  // Reuse isProduction from line 83 (no duplicate declaration)
-  // Enable notifications if:
-  // 1. Explicitly set to 'true', OR
-  // 2. In production (default behavior when env var not available - workaround for Vercel env var issue)
-  //    We enable by default in production since user confirmed both vars are set in Vercel UI
-  // WORKAROUND: Enable in production regardless of env vars (they're not being read correctly from Vercel)
-  // Always enable in production as workaround for Vercel env var injection issue
-  const notificationsEnabled = envValue === 'true' || isProduction; // Force new deployment
-  
+  const notificationsEnabled = amazonPreviewMessagingEnabled();
+
   // Always log for debugging (helps diagnose env var issues)
   // This will appear in Vercel function logs
   console.log('[Final Approval] Amazon messaging config check:', {
@@ -287,11 +269,7 @@ async function handleFinalApproval(
     sandboxMode,
     defaultingToEnabled: !rawEnvVar && isProduction,
     nodeEnv: process.env.NODE_ENV,
-    vercelEnv: process.env.VERCEL_ENV,
-    allAmazonKeys: Object.keys(process.env)
-      .filter(k => k.toUpperCase().includes('AMAZON') || k.toUpperCase().includes('PREVIEW'))
-      .map(k => `${k}=${process.env[k]?.substring(0, 10)}...`)
-      .join(', ')
+    vercelEnv: process.env.VERCEL_ENV
   });
 
   const platform = (orderRecord.platform ?? 'amazon') as string;

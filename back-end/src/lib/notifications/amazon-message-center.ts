@@ -159,7 +159,7 @@ export async function sendAmazonPreviewMessage(
     let messageResponse;
     if (messageTypeCheck.allowedType === 'confirmCustomizationDetails') {
       const rawMessageBody =
-        `Your book preview is ready. Open the attached file and click the link to review and approve, or copy this link: ${params.previewUrl}. Please respond within 3 days or we'll approve automatically and begin printing.`;
+        `Your book preview is ready. Open the attached file and click the link to review and approve, or copy this link: ${params.previewUrl}. Please approve it or ask for a change within 3 days so we can get it printed.`;
       messageResponse = await sendConfirmCustomizationDetails({
         amazonOrderId: params.amazonOrderId,
         accessToken,
@@ -498,10 +498,10 @@ interface SendConfirmOrderDetailsOptions {
 async function sendConfirmOrderDetails(options: SendConfirmOrderDetailsOptions) {
   const child = options.childName || 'your child';
   const reminders: Record<ReminderType, string> = {
-    initial: `Hi! Great news — ${child}'s personalized storybook is ready to see!\n\nClick the link below to view the preview and approve it for printing:\n\n${options.previewUrl}\n\nWe're so excited for you to see it. If we don't hear from you within 3 days, we'll go ahead and approve it so we can start printing.\n\nEvery child is the hero of their own story.\n— Little Hero Books`,
-    'reminder-day-1': `Friendly reminder: ${child}'s story is waiting for your review!\n\nView the preview here:\n${options.previewUrl}\n\nPlease take a look in the next day or two.\n\nEvery child is the hero of their own story.\n— Little Hero Books`,
-    'reminder-day-2': `Final reminder: we'll automatically approve ${child}'s book tomorrow unless you'd like to request a change.\n\nView the preview:\n${options.previewUrl}\n\nEvery child is the hero of their own story.\n— Little Hero Books`,
-    'auto-approval': `Good news: we've approved ${child}'s book and production has started!\n\nYou can still view the preview here: ${options.previewUrl}\n\nEvery child is the hero of their own story.\n— Little Hero Books`
+    initial: `Hi! Great news — ${child}'s personalized storybook is ready to see!\n\nClick the link below to view the preview and approve it for printing:\n\n${options.previewUrl}\n\nWe're so excited for you to see it. Your link works for 3 days, so please approve it or ask for a change before then and we can get it printed.\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
+    'reminder-day-1': `Friendly reminder: ${child}'s story is waiting for your review!\n\nView the preview here:\n${options.previewUrl}\n\nPlease take a look in the next day or two.\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
+    'reminder-day-2': `Last reminder: ${child}'s book is waiting for your OK, and we can't print it without one.\n\nYour preview link expires soon:\n${options.previewUrl}\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
+    'auto-approval': `Good news: we've approved ${child}'s book and production has started!\n\nYou can still view the preview here: ${options.previewUrl}\n\nEvery child is the hero of their own story.\n— Little Hero Labs`
   };
 
   const messageText = reminders[options.reminderType] || reminders.initial;
@@ -575,7 +575,7 @@ export async function sendAmazonPrintSubmittedMessage(
     `Good news — ${child}'s book has been sent to the printer!\n\n` +
     `You can view your preview and check order status here:\n${params.previewUrl}\n\n` +
     `This page will update with your order status (e.g. when it ships).\n\n` +
-    `Every child is the hero of their own story.\n— Little Hero Books`;
+    `Every child is the hero of their own story.\n— Little Hero Labs`;
 
   try {
     const response = await callSellingPartnerApi({
@@ -621,7 +621,7 @@ export async function sendAmazonShippedMessage(
     trackingLine = 'Your book is on its way!';
   }
 
-  const text = `Good news — ${child}'s book has shipped!\n\n${trackingLine}\n\nEvery child is the hero of their own story.\n— Little Hero Books`;
+  const text = `Good news — ${child}'s book has shipped!\n\n${trackingLine}\n\nEvery child is the hero of their own story.\n— Little Hero Labs`;
 
   try {
     const response = await callSellingPartnerApi({

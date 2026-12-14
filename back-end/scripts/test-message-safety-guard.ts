@@ -129,10 +129,13 @@ async function main() {
       sendD2CPreviewEmail: async (params: any) => { sends.push(`d2c:${params.reminderType}`); return { success: true, messageId: 'm' }; },
       sendAmazonPreviewMessage: async (params: any) => { sends.push(`amazon:${params.reminderType}`); return { success: true, messageId: 'm' }; },
     });
-    const expected = hours >= 72 ? 'auto-approval' : hours >= 48 ? 'reminder-day-2' : 'reminder-day-1';
+    const expected = hours >= 48 ? 'reminder-day-2' : 'reminder-day-1';
     if (isMarked) {
       assert.deepEqual(sends, [], `${platform} ${hours}h marked must not send`); assert.deepEqual(updates, [], 'marked order must not record notified state');
       assert.equal(result.sent, 0); assert.equal(result.skipped, 1); assert.equal(result.debug.skippedReasons.overnight_test_order, 1);
+    } else if (hours >= 72) {
+      // Nothing approves an order automatically, so nothing may be sent saying it has.
+      assert.deepEqual([sends, updates], [[], []]); assert.equal(result.debug.skippedReasons.review_window_ended, 1);
     } else {
       assert.deepEqual(sends, [`${platform}:${expected}`]); assert.equal(updates.length, 1); assert.equal(updates[0].preview_reminder_sent, expected); assert.equal(result.sent, 1);
     }
@@ -159,6 +162,19 @@ async function main() {
     assert.deepEqual([sends,writes],[0,0],scenario);
   }
   ok('stale reminders cannot send or update a replacement book');
+  // The live site sets NODE_ENV but no flag and no VERCEL_ENV: reminders must still be on.
+  const { amazonPreviewMessagingEnabled } = await import('../src/lib/notifications/amazon-messaging-enabled');
+  const saved = { ...process.env };
+  const enabled = (flag: string | undefined, node: string) => {
+    delete process.env.AMAZON_PREVIEW_NOTIFICATIONS_ENABLED; delete process.env.NEXT_PUBLIC_AMAZON_PREVIEW_NOTIFICATIONS_ENABLED;
+    delete process.env.VERCEL_ENV; (process.env as Record<string, string>).NODE_ENV = node;
+    if (flag !== undefined) process.env.AMAZON_PREVIEW_NOTIFICATIONS_ENABLED = flag;
+    return amazonPreviewMessagingEnabled();
+  };
+  assert.deepEqual([enabled(undefined, 'production'), enabled('false', 'production'), enabled('true', 'test'), enabled(undefined, 'test')],
+    [true, false, true, false]);
+  process.env = saved;
+  ok('Amazon messages are on in production without a flag, and an explicit flag wins');
   ok('reminders: 3 buckets x d2c/amazon x marked/unmarked (marked: 0 sends, 0 state writes; unmarked: exactly one send + state)');
 
   // 3. print-submitted -> real handler with injected fake senders.
