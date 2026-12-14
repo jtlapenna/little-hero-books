@@ -163,6 +163,30 @@ async function main() {
     assert.equal((await status(request(`/api/preview/${id}/status?email=parent@example.test`), context())).status, 200);
     assert.equal((await status(request(`/api/preview/${id}/status`, 'GET', undefined, { 'X-Preview-Token': token }), context())).status, 200);
     assert.equal((await status(request(`/api/preview/${foreign}/status`, 'GET', undefined, { 'X-Preview-Token': token }), context(foreign))).status, 403);
+    // Printing is only mentioned once the book is approved or the printer has it.
+    const shown = async (patch: Row) => {
+      reset(); Object.assign(rows[0], patch);
+      const response = await status(request(`/api/preview/${id}/status`, 'GET', undefined, { 'X-Preview-Token': token }), context());
+      assert.equal(response.status, 200);
+      return await response.json() as { status: string; statusLong: string };
+    };
+    for (const provider of [{}, { print_provider: 'gelato' }]) {
+      for (const [patch, label] of [
+        [{ customer_approval_status: 'pending', status: 'pending_customer_approval' }, 'Waiting for Your Approval'],
+        [{ customer_approval_status: 'revision_requested', status: 'customer_revision_requested' }, 'Correction Requested'],
+        [{ customer_approval_status: 'not_requested', status: 'pending_assembly_review' }, 'Order Received'],
+        [{ customer_approval_status: null, status: null }, 'Order Received'],
+        [{ customer_approval_status: 'approved', execution_status: 'cancelled' }, 'Canceled'],
+      ] as Array<[Row, string]>) {
+        const shownStatus = await shown({ ...provider, ...patch });
+        assert.equal(shownStatus.status, label);
+        assert.doesNotMatch(shownStatus.statusLong, /being prepared|printing soon|has been approved/i);
+      }
+      assert.equal((await shown({ ...provider, customer_approval_status: 'approved' })).status, 'Preparing for Print');
+    }
+    assert.equal((await shown({ customer_approval_status: 'approved', lulu_status: 'IN_PRODUCTION' })).status, 'Printing Your Book');
+    assert.equal((await shown({ customer_approval_status: 'not_requested', lulu_status: 'SHIPPED' })).status, 'Shipped');
+    reset();
     const approveRequest = () => request(`/api/preview/${id}/approve`, 'POST', { token });
     assert.equal((await approve(approveRequest(), context())).status, 200);
     assert.equal(rows[0].customer_approval_status, 'approved'); assert.ok(tokens[0].used_at);

@@ -19,6 +19,7 @@ import { sendD2CPreviewEmail } from '@/lib/notifications/d2c-email';
 import { isOvernightTestOrder, OVERNIGHT_TEST_SKIP_MESSAGE, OVERNIGHT_TEST_SKIP_REASON } from '@/lib/messaging/test-order-guard';
 import { resolveAmazonSpApiEnv } from '@/lib/amazon-sp-api';
 import { amazonPreviewMessagingEnabled } from '@/lib/notifications/amazon-messaging-enabled';
+import { restartedReminderClock } from '@/lib/notifications/reminder-limit';
 
 interface FinalApprovalPayload {
   reviewer?: string;
@@ -185,12 +186,6 @@ async function handleFinalApproval(
   } catch { return NextResponse.json({ error: 'The current complete book preview could not be verified.' }, { status: 409 }); }
 
   const nowIso = new Date().toISOString();
-  const existingRequestedAt: string | undefined =
-    orderRecord.customer_approval_requested_at || undefined;
-  // Re-opening after a correction starts the reminder clock again. Keeping the first date would
-  // let the next reminder run tell the customer the book was auto-approved.
-  const reopening = returning || orderRecord.customer_approval_status === 'revision_requested';
-  const requestedAt = (!reopening && existingRequestedAt) || nowIso;
 
   const existingStages = orderRecord.review_stages || {};
 
@@ -217,8 +212,7 @@ async function handleFinalApproval(
     workflow_step: 'customer_approval',
     customer_approval_required: true,
     customer_approval_status: 'pending',
-    customer_approval_requested_at: requestedAt,
-    ...(reopening ? { preview_reminder_sent: null } : {}),
+    ...restartedReminderClock(nowIso),
     // Clear W3 processing state so health monitor doesn't flag as "stuck"
     execution_status: 'done',
     started_at: null,
@@ -245,11 +239,11 @@ async function handleFinalApproval(
 
   if (mappedOrder) {
     mappedOrder.customerApprovalRequestedAt =
-      mappedOrder.customerApprovalRequestedAt || requestedAt;
+      mappedOrder.customerApprovalRequestedAt || nowIso;
     mappedOrder.customerPreview = {
       token: previewToken.token,
       url: previewUrl,
-      requestedAt,
+      requestedAt: nowIso,
       expiresAt: previewToken.expiresAt,
     };
   }
@@ -530,7 +524,7 @@ async function handleFinalApproval(
     orderId,
     token: previewToken.token,
     previewUrl,
-    requestedAt,
+    requestedAt: nowIso,
     tokenCreated,
     order: mappedOrder,
     notification: notificationResult

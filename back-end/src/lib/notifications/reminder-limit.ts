@@ -9,6 +9,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/** A preview sent again gives the customer a fresh review window, so reminders count from now. */
+export function restartedReminderClock(sentAt: string) {
+  return { customer_approval_requested_at: sentAt, preview_reminder_sent: null };
+}
+
 export type ReminderSlot =
   | { allowed: false }
   | { allowed: true; finish: (success: boolean, note?: string) => Promise<void> };

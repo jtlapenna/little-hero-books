@@ -9,7 +9,7 @@ import { sendD2CPreviewEmail } from '@/lib/notifications/d2c-email';
 import { isOvernightTestOrder, OVERNIGHT_TEST_SKIP_REASON } from '@/lib/messaging/test-order-guard';
 import { isCancelledOrder } from '@/lib/order-cancellation';
 import { isCancelledInAmazon, markOrderCancelled } from '@/lib/amazon-cancellations';
-import { reserveReminderSlot, type ReminderSlot } from '@/lib/notifications/reminder-limit';
+import { reserveReminderSlot, restartedReminderClock, type ReminderSlot } from '@/lib/notifications/reminder-limit';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -109,11 +109,17 @@ export async function POST(request: NextRequest) {
       { success: false, error: 'This customer already got a message in the last 24 hours.' },
       { status: 429, headers: corsHeaders }
     );
-    const recordReminder = async () => {
-      const { error } = await supabase.from('orders')
-        .update({ preview_reminder_sent: payload.reminderType, updated_at: new Date().toISOString() })
-        .eq('id', order.id);
-      if (error) console.error('[API] Reminder sent but the order was not updated');
+    // A reminder is noted on the order. The preview sent again restarts the reminders instead.
+    const recordSent = async () => {
+      const now = new Date().toISOString();
+      const { error } = isReminder
+        ? await supabase.from('orders')
+          .update({ preview_reminder_sent: payload.reminderType, updated_at: now })
+          .eq('id', order.id)
+        : await supabase.from('orders')
+          .update({ ...restartedReminderClock(now), updated_at: now })
+          .eq('id', order.id).eq('customer_approval_status', 'pending');
+      if (error) console.error('[API] Message sent but the order was not updated');
     };
 
     // D2C: send preview by email (sendD2CPreviewEmail logs to notification_logs when orderId is provided)
@@ -144,8 +150,8 @@ export async function POST(request: NextRequest) {
       });
       if (emailSlot?.allowed) {
         await emailSlot.finish(d2cResponse.success, d2cResponse.success ? payload.reminderType : d2cResponse.error);
-        if (d2cResponse.success) await recordReminder();
       }
+      if (d2cResponse.success) await recordSent();
       if (!d2cResponse.success) {
         return NextResponse.json(
           {
@@ -216,7 +222,6 @@ export async function POST(request: NextRequest) {
     if (slot?.allowed) {
       // The reservation is this reminder's log entry.
       await slot.finish(response.success, response.success ? payload.reminderType : response.error);
-      if (response.success) await recordReminder();
     } else {
       await logNotificationAttempt({
         orderIdentifier: bookId,
@@ -228,6 +233,7 @@ export async function POST(request: NextRequest) {
         documentId: response.documentId
       });
     }
+    if (response.success) await recordSent();
 
     if (!response.success) {
       return NextResponse.json(

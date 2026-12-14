@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "8e37aa3229db823e6e1aab34a8b107a75f8ae535a59cdd85cbec0ed6d170b69b",
+  "sourceSnapshotSha256": "c04f2714c4a3856b0c0c63fa72db7936ca9655b03aefee2eb3b7acf5c2dcf767",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -711,7 +711,7 @@
     {
       "path": "back-end/scripts/test-book-operator-transitions.ts",
       "kind": "source",
-      "sha256": "4816949433ead65e4349b5dc27d322fac1e11a151e18b234206d23d38194d3d9"
+      "sha256": "edb30361d41c4308761f4f0631eb48cba954060289faa2ee5b006ba0ce58dd15"
     },
     {
       "path": "back-end/scripts/test-book-reassembly.ts",
@@ -961,7 +961,7 @@
     {
       "path": "back-end/scripts/test-message-safety-guard.ts",
       "kind": "source",
-      "sha256": "d29de6f9151e9e88fc3f48dbe459db82900682c19c7457813b40c64954184464"
+      "sha256": "ef98bbe5ebb91d4227142c2514c9c9e60da69e7c90141ef75cf2263832d2e882"
     },
     {
       "path": "back-end/scripts/test-n8n-transport-worker.ts",
@@ -1236,7 +1236,7 @@
     {
       "path": "back-end/src/app/api/cron/router/route.ts",
       "kind": "source",
-      "sha256": "475830b6aa66880e81faca95c235163b38007b1767c07983f569b2ca402ef106"
+      "sha256": "868d6d6b6b4a24bb577bc42da4809b57985d3b80a1f866ca49f9838f41966f3d"
     },
     {
       "path": "back-end/src/app/api/internal/w0/build-manifest/route.ts",
@@ -1326,7 +1326,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/final-approval/route.ts",
       "kind": "source",
-      "sha256": "492304647597980c91a3f015638895fea3fafb5c911738461b5c6e9c6f5f89ab"
+      "sha256": "291edbb5ed91ff88aba829fdf4d123ab85d7be160da54f6d0d06546c1700c386"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/flag/route.ts",

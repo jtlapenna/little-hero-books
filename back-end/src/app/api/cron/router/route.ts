@@ -165,7 +165,7 @@ export async function GET(request: NextRequest) {
       console.error(`[Cron Router] [${executionId}] Cancellation check failed:`, cancellationError.message);
     }
 
-    // 0b. Process Amazon preview reminders (day-1, day-2, auto-approval message) — no extra cron
+    // 0b. Process Amazon preview reminders (day-1, day-2) — no extra cron
     const remindersStart = Date.now();
     let remindersSummary: { processed: number; sent: number; skipped: number; errors: number; debug?: any } | null = null;
     try {

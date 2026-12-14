@@ -9,6 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { generatePreviewToken } from '@/lib/preview-tokens';
+import { restartedReminderClock } from '@/lib/notifications/reminder-limit';
 import { getOrderFromSupabase, supabase } from '@/lib/supabase-client';
 
 export async function POST(request: NextRequest) {
@@ -42,7 +43,7 @@ export async function POST(request: NextRequest) {
     // Update order status to indicate preview is ready
     const { data, error } = await supabase.from('orders').update({
       customer_approval_status: 'pending',
-      customer_approval_requested_at: new Date().toISOString(),
+      ...restartedReminderClock(new Date().toISOString()),
       updated_at: new Date().toISOString(),
     }).eq('id', order.id).select('id').maybeSingle();
     if (error || !data) return NextResponse.json({ error: 'Book changed. Refresh the order.' }, { status: 409 });

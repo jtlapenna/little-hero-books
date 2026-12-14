@@ -25,6 +25,7 @@ let tokenReadFailed = false;
 let archiveDuringRead = false;
 let replaceAfterIssuance = false;
 let amazonFake: ((url: URL) => Response | null) | null = null;
+const sentBodies: string[] = [];
 const original = globalThis.fetch;
 const logs: string[] = [];
 const keep = { log: console.log, warn: console.warn, error: console.error, info: console.info };
@@ -43,8 +44,13 @@ function matches(row: Row, key: string, filter: string): boolean {
 
 globalThis.fetch = async (input, init) => {
   const request = input instanceof Request ? input : new Request(input, init), url = new URL(request.url);
-  if (url.host === 'api.resend.com') { resendCalls++; return Response.json({ id: 'synthetic-message' }); }
-  if (url.host.endsWith('amazon.com')) { amazonCalls++; return amazonFake?.(url) ?? Response.json({ error: 'synthetic_blocked' }, { status: 401 }); }
+  if (url.host === 'api.resend.com') { resendCalls++; sentBodies.push(await request.text()); return Response.json({ id: 'synthetic-message' }); }
+  if (url.host.endsWith('amazon.com')) {
+    amazonCalls++;
+    // Message text, and the attachment uploaded alongside it.
+    if (request.method === 'PUT' || (request.method === 'POST' && url.pathname.startsWith('/messaging/'))) sentBodies.push(await request.text());
+    return amazonFake?.(url) ?? Response.json({ error: 'synthetic_blocked' }, { status: 401 });
+  }
   if (url.host === 'little-hero-orders.synthetic-guard.r2.cloudflarestorage.com') {
     assert.equal(request.method,'GET');
     const prefix='book-finding-our-inner-voice/orders/GUARD-FA';
@@ -457,6 +463,71 @@ async function main() {
   assert.equal(tables.notification_logs.length, 1);
   amazonFake = null;
   ok('hand-sent reminders follow the same daily limit and cancellation block');
+
+  // 7. No preview message may say a book is approved or printing, because sending one changes neither.
+  const claim = /we(['’](ve|re|ll)| have| are| will)? (approve|approving|go ahead)|automatically|approved your|starting print|has started|going to print|sent to the printer/i;
+  const link = 'https://x.example.test/a';
+  let textOnly = true;
+  amazonFake = url => {
+    if (url.host === 'api.amazon.com') return Response.json({ access_token: 'synthetic-access', expires_in: 3600 });
+    if (url.pathname.startsWith('/uploads/')) return Response.json({ payload: { uploadDestinationId: 'synthetic-upload', url: 'https://upload.amazon.com/synthetic' } });
+    if (url.host === 'upload.amazon.com') return new Response(null);
+    if (url.pathname.endsWith(AMAZON_ID)) {
+      const action = textOnly ? 'confirmOrderDetails' : 'confirmCustomizationDetails';
+      return Response.json({ _links: { actions: [{ name: action, href: '/messaging/v1/orders/' + AMAZON_ID + '/messages/' + action }] } });
+    }
+    return Response.json({ payload: { messageId: 'synthetic' } });
+  };
+  for (const reminderType of ['initial', 'reminder-day-1', 'reminder-day-2'] as const) {
+    reset(); sentBodies.length = 0; tables.orders = [];
+    assert.equal((await d2c.sendD2CPreviewEmail({ to: 'p@example.test', previewUrl: link, reminderType })).success, true);
+    for (textOnly of [true, false]) {
+      process.env.AMAZON_FORCE_TEXT_ONLY = String(textOnly);
+      const sent = await amazon.sendAmazonPreviewMessage({ amazonOrderId: AMAZON_ID, reminderType, previewUrl: link, revisionsRemaining: 2 });
+      assert.equal(sent.success, true, JSON.stringify(sent).slice(0, 300));
+    }
+    assert.equal(sentBodies.length, 4, reminderType + ': email, Amazon text, Amazon attachment and its message');
+    for (const body of sentBodies) { assert.ok(body.includes(link)); assert.doesNotMatch(body, claim); }
+  }
+  delete process.env.AMAZON_FORCE_TEXT_ONLY;
+  amazonFake = null;
+  ok('no preview email or Amazon message claims approval or printing');
+
+  // 8. Sending the preview again restarts the reminders; sending a reminder does not.
+  const resend = async (platform: string, reminderType: string) => {
+    const response = await previewRoute.POST(new NextRequest('https://api.example.test/api/notifications/preview/amazon', {
+      method: 'POST', body: JSON.stringify({ orderId: 'GUARD-1', token: 'synthetic-token', reminderType }) }));
+    assert.equal(response.status, 200, platform + ' ' + reminderType);
+  };
+  const old = hoursAgo(80);
+  start([pending({ platform: 'd2c', customer_approval_requested_at: old, preview_reminder_sent: 'reminder-day-2' })]);
+  tables.preview_tokens = [liveToken];
+  await resend('d2c', 'reminder-day-1');
+  assert.equal(tables.orders[0].customer_approval_requested_at, old);
+  assert.equal(tables.orders[0].preview_reminder_sent, 'reminder-day-1');
+  await resend('d2c', 'initial');
+  assert.ok(Date.now() - Date.parse(tables.orders[0].customer_approval_requested_at) < 60_000);
+  assert.equal(tables.orders[0].preview_reminder_sent, null);
+  // An order that is no longer waiting keeps its dates.
+  start([pending({ platform: 'd2c', customer_approval_requested_at: old, customer_approval_status: 'approved' })]);
+  tables.preview_tokens = [liveToken];
+  await resend('d2c', 'initial');
+  assert.equal(tables.orders[0].customer_approval_requested_at, old);
+  ok('a preview sent by hand restarts the reminder clock');
+
+  // 9. The link sent with a preview has to outlast the restarted reminders.
+  const tokenFor = (hours: number) => ({ id: 'synthetic-' + hours, order_id: 'GUARD-1', order_row_id: 1, token: 'token-' + hours,
+    created_at: hoursAgo(72 - hours), expires_at: new Date(Date.now() + hours * 3600_000).toISOString(), used_at: null });
+  reset(); tables.preview_tokens = [tokenFor(71.5)];
+  assert.equal((await ensureActivePreviewToken('GUARD-1', 1)).created, false, 'a link just issued is reused');
+  for (const hoursLeft of [70, 20]) {
+    reset(); tables.preview_tokens = [tokenFor(hoursLeft)];
+    const link = await ensureActivePreviewToken('GUARD-1', 1);
+    assert.equal(link.created, true);
+    assert.ok(Date.parse(link.record.expiresAt) - Date.now() > 71 * 3600_000);
+    assert.equal(tables.preview_tokens.length, 2, 'the earlier link is not revoked');
+  }
+  ok('an older preview link is replaced when the preview is sent again');
 }
 
 main().then(() => keep.log(`PASS test-message-safety-guard: ${checks} groups; zero live requests`), error => {
