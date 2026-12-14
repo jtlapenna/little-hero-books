@@ -336,6 +336,28 @@ function canonicalizeHairColor(raw: unknown): string | null {
   return null;
 }
 
+// Length and shape in words, so a weakly followed hair reference still has a stated target.
+const HAIR_SILHOUETTE: Record<string, string> = {
+  ponytail: 'One ponytail with a visible tie, sitting behind the head.',
+  pigtails: 'Two mid-height ponytails with visible ties, reaching near the shoulders.',
+  'straight-short': 'Short straight cut ending above the chin.',
+  'straight-medium': 'Straight hair to shoulder length.',
+  'straight-long': 'Long straight hair past the shoulders.',
+  'curly-short': 'Compact halo of curls close to the head, ending at or above the ears.',
+  'curly-medium': 'Medium-length loose curls down to the shoulders. It is not a short, ear-length or chin-length cut.',
+  'curly-long': 'Long curls falling below the shoulders.',
+  afro: 'Even, rounded afro around the head.',
+  'pom-poms': 'Two small round puffs high on the head with a center part.',
+  bun: 'One bun at the back of the head.',
+  locs: 'Locs gathered neatly with a continuous outer outline.',
+  'side-part': 'Short cut with a side part; both ears visible and no hair below the top of the ear.',
+  buzz: 'Very short, close-cropped hair all over.',
+  'curly-crop': 'Short curls on top, with shorter sides and back.',
+  'curly-tight': 'Dense, tightly coiled curls hugging the head.',
+  'puffy-ponytail': 'One large, voluminous puff ponytail with a visible tie.',
+  'small-puffy-ponytail': 'One small, compact puff ponytail with a visible tie.',
+};
+
 function buildSkinColorLock(skinToneHex: string | null, skinToneLabel: string | null): string {
   if (skinToneHex) {
     return `Target skin tone is ${skinToneLabel ?? 'selected tone'} ${skinToneHex}. Match it exactly and do not lighten or darken it.`;
@@ -360,6 +382,9 @@ function buildBasePromptContract(input: {
     : null;
   const faceStyle = input.bookId === 'book-finding-our-inner-voice'
     ? 'FACE DESIGN: Copy IMAGE A’s rounded skull, cheek-to-jaw outline, and childlike head-to-body proportions. Draw a small filled triangular nose, as in the original book. Do not replace it with a curved line, dot, or realistic nose. Use the hair guide only for hair.'
+    : null;
+  const poseLock = input.bookId === 'book-finding-our-inner-voice'
+    ? 'POSE AND EYE LOCK: Copy IMAGE A’s exact stance, body angle, head tilt and gaze, and its eye design including the pale patch beside each eye. Do not turn the child to face straight ahead and do not redraw the eyes.'
     : null;
   const noBlush = input.bookId === 'book-finding-our-inner-voice' && ['skin-medium-dark', 'skin-deep'].includes(input.skinToneCanonical)
     ? 'CHEEKS: keep the same even skin tone as the rest of the face. Do not add circular blush, tint or highlights.'
@@ -402,6 +427,7 @@ function buildBasePromptContract(input: {
     topColorLock,
     'BOOK STYLE: flat, clean vector-like forms with soft textured shading.',
     faceStyle,
+    poseLock,
     noBlush,
     'BACKGROUND: pure white (#FFFFFF). No props, logos, text, or transparency.',
     'SUBJECT LIMIT: render exactly one child in frame.',
@@ -448,6 +474,7 @@ function buildBasePromptContract(input: {
     footwear,
     EYEBROW_SYSTEM_INSTRUCTION,
     faceStyle,
+    poseLock,
     noBlush,
     'Do not add props, logos, text, or extra characters.',
   ]
@@ -563,12 +590,15 @@ export async function buildW2ABaseInput(
     previewResolved.hairStyleCanonical
       ? `- Keep the hairstyle silhouette locked to ${previewResolved.hairStyleCanonical}.`
       : '- Keep the hairstyle silhouette locked to the selected reference.',
+    HAIR_SILHOUETTE[previewResolved.hairStyleCanonical]
+      ? `- Length and shape: ${HAIR_SILHOUETTE[previewResolved.hairStyleCanonical]}`
+      : null,
     hairColorLabel
       ? `- Hair color: ${hairColorLabel}.`
       : '- Keep the selected hair color unchanged.',
     '- Hair renders as a single connected silhouette with clean, closed edges.',
     '- Keep the face visible unless the selected hairstyle requires otherwise.',
-  ].join('\n');
+  ].filter(Boolean).join('\n');
   const skinColorLock = buildSkinColorLock(
     previewResolved.skinToneHex,
     previewResolved.skinToneLabel,

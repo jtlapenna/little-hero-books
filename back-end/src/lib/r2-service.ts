@@ -6,6 +6,7 @@ import {
   buildOrderPrefix,
   normalizeBookId,
 } from './order-paths';
+import { isBaseHelperKey } from './books/kept-base';
 import type { ManifestStage } from './order-paths';
 
 export interface CharacterAsset {
@@ -59,6 +60,7 @@ function filterReviewAssetKeys(keys: string[]): string[] {
     // Excluding them prevents Tab 1 from showing the pre-flipped source instead of
     // the canonical pose file when both share the same pose number.
     if (lower.includes('/sw3-preflip-source/')) return false;
+    if (isBaseHelperKey(lower)) return false;
 
     return true;
   });

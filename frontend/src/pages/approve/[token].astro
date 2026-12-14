@@ -698,7 +698,7 @@ const apiBase =
     if (previewAccessEnded) return { pages: [], coverImageUrl: null, ready: false };
     const toImageUrl = (value) => typeof value === 'string' && value.startsWith('/api/assets/') ? `${API_BASE}${value}` : null;
     const pages = (Array.isArray(data.pages) ? data.pages : []).map((page) => ({
-      pageNumber: page.pageNumber, pageLabel: page.pageLabel, imageUrl: toImageUrl(page.imageUrl)
+      pageNumber: page.pageNumber, pageLabel: page.pageLabel, imageUrl: toImageUrl(page.imageUrl), isBlank: page.isBlank === true
     })).filter((page) => Number.isInteger(page.pageNumber) && page.imageUrl);
     const coverImageUrl = toImageUrl(data.coverImageUrl);
     previewFilesExpiresAt = Date.parse(data.expiresAt);

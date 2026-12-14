@@ -3,6 +3,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 export interface PageData {
   pageNumber: number;
   imageUrl: string;
+  /** Deliberately empty in the printed book. */
+  isBlank?: boolean;
 }
 
 export interface CoverData {
@@ -38,7 +40,10 @@ interface ZoomItem {
   spreadIndex: number;
   kind: 'page' | 'front-cover' | 'back-cover';
   pageNumber?: number;
+  isBlank?: boolean;
 }
+
+const BLANK_PAGE_NOTE = 'This page is intentionally left blank';
 
 const clampIndex = (index: number, total: number) => {
   if (total <= 0) return 0;
@@ -240,6 +245,7 @@ const BookSpreadViewer: React.FC<BookSpreadViewerProps> = ({
           spreadIndex,
           kind: 'page',
           pageNumber: spread.leftPage.pageNumber,
+          isBlank: spread.leftPage.isBlank,
         });
       }
 
@@ -251,6 +257,7 @@ const BookSpreadViewer: React.FC<BookSpreadViewerProps> = ({
           spreadIndex,
           kind: 'page',
           pageNumber: spread.rightPage.pageNumber,
+          isBlank: spread.rightPage.isBlank,
         });
       }
 
@@ -327,6 +334,14 @@ const BookSpreadViewer: React.FC<BookSpreadViewerProps> = ({
     setZoomedItemIndex(null);
   };
 
+  // The note sits over the real page image, so the customer still sees what will print.
+  const renderBlankPage = (page: PageData) => (
+    <div key={`blank-${currentIndex}-${page.pageNumber}`} className="white-page blank-page">
+      {page.imageUrl && <img src={page.imageUrl} alt={`Page ${page.pageNumber}`} />}
+      <p>{BLANK_PAGE_NOTE}</p>
+    </div>
+  );
+
   const renderLeftPage = () => {
     if (!currentSpread) return null;
 
@@ -345,6 +360,8 @@ const BookSpreadViewer: React.FC<BookSpreadViewerProps> = ({
         </div>
       );
     }
+
+    if (currentSpread.leftPage?.isBlank) return renderBlankPage(currentSpread.leftPage);
 
     if (currentSpread.leftPage?.imageUrl) {
       return (
@@ -388,6 +405,8 @@ const BookSpreadViewer: React.FC<BookSpreadViewerProps> = ({
         </div>
       );
     }
+
+    if (currentSpread.rightPage?.isBlank) return renderBlankPage(currentSpread.rightPage);
 
     if (currentSpread.rightPage?.imageUrl) {
       return (
@@ -552,10 +571,17 @@ const BookSpreadViewer: React.FC<BookSpreadViewerProps> = ({
             onClick={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            <img 
-              src={zoomedItem.src} 
-              alt={zoomedItem.alt}
-            />
+            {zoomedItem.isBlank ? (
+              <div className="image-zoom-blank">
+                <img src={zoomedItem.src} alt={zoomedItem.alt} />
+                <p>{BLANK_PAGE_NOTE}</p>
+              </div>
+            ) : (
+              <img
+                src={zoomedItem.src}
+                alt={zoomedItem.alt}
+              />
+            )}
             <div className="image-zoom-caption">
               <span>{zoomedItem.alt}</span>
               <span>
@@ -911,6 +937,46 @@ const BookSpreadViewer: React.FC<BookSpreadViewerProps> = ({
           width: 50%;
           aspect-ratio: 1 / 1;
           background-color: white;
+        }
+
+        .blank-page,
+        .image-zoom-blank {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 1rem;
+          text-align: center;
+          color: #6b7280;
+          font-family: var(--font-ui, 'Poppins', sans-serif);
+          font-style: italic;
+          font-size: clamp(0.7rem, 2.6vw, 0.95rem);
+        }
+
+        .blank-page,
+        .image-zoom-blank {
+          position: relative;
+        }
+
+        .blank-page img,
+        .image-zoom-blank img {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+        }
+
+        .blank-page p,
+        .image-zoom-blank p {
+          position: relative;
+          margin: 0;
+        }
+
+        .image-zoom-blank {
+          width: min(92vw, calc(100vh - 10rem));
+          aspect-ratio: 1 / 1;
+          background: #ffffff;
+          cursor: default;
         }
 
         .spread-loading-state,

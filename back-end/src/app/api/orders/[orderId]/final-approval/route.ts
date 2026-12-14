@@ -156,10 +156,16 @@ async function handleFinalApproval(
   catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Book ownership could not be verified' }, { status: 409 }); }
   const stages = toRecord(orderRecord.review_stages);
   const flags = toRecord(orderRecord.flags);
+  // After a correction the book is either exactly what the customer saw (the request itself reset the
+  // review stages) or an operator changed a page and reviewed it again. Changed art clears manifest_3_url.
+  const returning = orderRecord.workflow_step === 'customer_revision';
+  const unchanged = returning && orderRecord.customer_approval_status === 'revision_requested';
+  const reviewed = [stages.preBria ?? stages.pre_bria, stages.postBria ?? stages.post_bria, stages.postPdf ?? stages.post_pdf]
+    .every(stage => toRecord(stage).status === 'approved');
   if (!orderRecord.manifest_3_url || orderRecord.execution_status !== 'done' ||
-      !['book_assembly_completed', 'customer_approval'].includes(String(orderRecord.workflow_step)) ||
-      toRecord(stages.preBria ?? stages.pre_bria).status !== 'approved' || toRecord(stages.postBria ?? stages.post_bria).status !== 'approved' ||
-      toRecord(stages.postPdf ?? stages.post_pdf).status !== 'approved' ||
+      !(['book_assembly_completed', 'customer_approval'].includes(String(orderRecord.workflow_step)) ||
+        unchanged || (returning && orderRecord.customer_approval_status === 'not_requested')) ||
+      !(unchanged || reviewed) ||
       orderRecord.has_flags === true || Object.values(flags).some(count => Number(count) > 0) || orderRecord.customer_approval_status === 'approved') {
     return NextResponse.json({ error: 'Complete and review the current unflagged book before creating customer approval.' }, { status: 409 });
   }
@@ -176,17 +182,20 @@ async function handleFinalApproval(
   const nowIso = new Date().toISOString();
   const existingRequestedAt: string | undefined =
     orderRecord.customer_approval_requested_at || undefined;
-  const requestedAt = existingRequestedAt || nowIso;
+  // Re-opening after a correction starts the reminder clock again. Keeping the first date would
+  // let the next reminder run tell the customer the book was auto-approved.
+  const reopening = returning || orderRecord.customer_approval_status === 'revision_requested';
+  const requestedAt = (!reopening && existingRequestedAt) || nowIso;
 
   const existingStages = orderRecord.review_stages || {};
 
+  // Re-opening an unchanged book signs off the stages the customer's request reset.
+  const signedOff = (stage: any) => unchanged && stage?.status !== 'approved'
+    ? { ...(stage || {}), status: ReviewStageStatus.APPROVED, reviewedAt: nowIso, reviewer }
+    : stage || { status: ReviewStageStatus.PENDING };
   const updatedReviewStages = {
-    preBria: existingStages.preBria || existingStages.pre_bria || {
-      status: ReviewStageStatus.PENDING
-    },
-    postBria: existingStages.postBria || existingStages.post_bria || {
-      status: ReviewStageStatus.PENDING
-    },
+    preBria: signedOff(existingStages.preBria || existingStages.pre_bria),
+    postBria: signedOff(existingStages.postBria || existingStages.post_bria),
     postPdf: {
       ...(existingStages.postPdf || existingStages.post_pdf || {}),
       status: ReviewStageStatus.APPROVED,
@@ -204,6 +213,7 @@ async function handleFinalApproval(
     customer_approval_required: true,
     customer_approval_status: 'pending',
     customer_approval_requested_at: requestedAt,
+    ...(reopening ? { preview_reminder_sent: null } : {}),
     // Clear W3 processing state so health monitor doesn't flag as "stuck"
     execution_status: 'done',
     started_at: null,

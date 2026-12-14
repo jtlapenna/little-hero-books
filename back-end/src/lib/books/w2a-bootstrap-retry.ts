@@ -37,7 +37,9 @@ export async function verifyEmptyW2ARestart(row: Record<string, unknown>, built:
   const existing = await ports.loadBootstrap(built.manifestKey);
   if (existing !== null && canonicalJsonSha256(content(existing)) !== canonicalJsonSha256(content(built.manifest))) throw Error('Existing W2A manifest has progress or changed identity; inspect it before recovery');
   if (await ports.hasPoseJobs(built.orderId)) throw Error('Pose jobs exist; automatic early restart is unavailable');
-  if (await ports.baseExists(buildBaseCharacterAssetKey(built.characterHash!, built.bookId))) throw Error('A base character already exists; inspect it before recovery instead of overwriting it');
+  // An operator who restarted a finished order already chose to run over (or keep) its base.
+  if (!failureRecord(row.product_info)?._w2a_fresh_run &&
+      await ports.baseExists(buildBaseCharacterAssetKey(built.characterHash!, built.bookId))) throw Error('A base character already exists; inspect it before recovery instead of overwriting it');
   const current = await ports.readOrder(proof.orderRowId);
   const guarded = ['execution_status','current_workflow','started_at','workflow_step','manifest_2a_url','manifest_2b_url','manifest_3_url','print_submission_id','print_claim_token','gelato_order_id','one_manifest_url','character_hash','print_book_id','print_format_id','print_config_version'];
   if (!current || current.updated_at !== revision || guarded.some(field => JSON.stringify(current[field] ?? null) !== JSON.stringify(row[field] ?? null)) || canonicalJsonSha256(current.product_info) !== canonicalJsonSha256(row.product_info)) throw Error('W2A retry state changed during inspection');

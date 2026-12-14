@@ -66,13 +66,17 @@ async function runtimePorts(): Promise<BookReviewInvalidationPorts> {
   return {
     load: orderId => findExactPreviewOrder(orderId),
     compareAndSet: compareAndSetBookReview,
-    async revokeLinks(row) {
-      const aliases = [...new Set([row.orderId, row.order_id, String(row.id)].filter((value): value is string => typeof value === 'string' && value.length > 0))];
-      const { error } = await supabase.from('preview_tokens').update({ used_at: new Date().toISOString() })
-        .in('order_id', aliases).is('used_at', null);
-      if (error) throw Error('Previous book approval links could not be retired');
-    },
+    revokeLinks: revokeBookLinks,
   };
+}
+
+/** A redrawn book cannot be approved through a link made for the old one. */
+export async function revokeBookLinks(row: Row): Promise<void> {
+  const { supabase } = await import('./supabase-client');
+  const aliases = [...new Set([row.orderId, row.order_id, String(row.id)].filter((value): value is string => typeof value === 'string' && value.length > 0))];
+  const { error } = await supabase.from('preview_tokens').update({ used_at: new Date().toISOString() })
+    .in('order_id', aliases).is('used_at', null);
+  if (error) throw Error('Previous book approval links could not be retired');
 }
 
 /** Shared physical-row fence for operator changes and review holds. */

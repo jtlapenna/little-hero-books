@@ -1051,7 +1051,7 @@ function OrderDetail() {
   };
 
 
-  const handleInitiateWorkflow = async (stage: ReviewStage) => {
+  const handleInitiateWorkflow = async (stage: ReviewStage, options?: { notifyCustomer?: boolean }) => {
     if (!order) return;
 
 
@@ -1130,13 +1130,15 @@ function OrderDetail() {
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
-            reviewer: 'Admin reviewer'
+            reviewer: 'Admin reviewer',
+            ...(options?.notifyCustomer === false ? { notifyCustomer: false } : {})
           })
         });
 
         const result = await readJsonResponse<FinalApprovalApiResponse>(response);
+        // An operator who writes their own reply is not running a test preview.
         if (response.ok && result.success === true && result.orderId === order.orderId && result.token &&
-            (result.notification?.sent || result.notification?.skipped)) {
+            options?.notifyCustomer !== false && (result.notification?.sent || result.notification?.skipped)) {
           acceptedDeliveries.current.set(order.orderId, { orderId: order.orderId, token: result.token, notification: result.notification });
         }
         if (!isCurrent()) return;
@@ -1146,7 +1148,7 @@ function OrderDetail() {
           );
         }
 
-        if (result.notification && !result.notification.sent && !result.notification.skipped) {
+        if (options?.notifyCustomer !== false && result.notification && !result.notification.sent && !result.notification.skipped) {
           setFinalApprovalError(
             result.notification.reason ||
               'Preview link was generated, but the customer notification was not sent.',
@@ -1643,7 +1645,7 @@ function OrderDetail() {
                       order={order}
                       isApproved={order.reviewStages.postPdf?.status === ReviewStageStatus.APPROVED || order.reviewStages.postPdf?.status === 'approved'}
                       onApprove={async (status) => await handleStageApprove('postPdf' as unknown as ReviewStage, status)}
-                      onInitiateWorkflow={() => handleInitiateWorkflow('postPdf' as unknown as ReviewStage)}
+                      onInitiateWorkflow={(options) => handleInitiateWorkflow('postPdf' as unknown as ReviewStage, options)}
                       onRefresh={handleRefreshOrder}
                       finalApprovalResult={previewDelivery?.orderId === order.orderId && previewDelivery.token === order.customerPreview?.token && order.customerPreview?.url
                         ? { previewUrl: order.customerPreview.url, token: previewDelivery.token, notification: previewDelivery.notification } : null}
@@ -1922,7 +1924,7 @@ function OrderDetail() {
               <div className="flex flex-wrap gap-2">
                 <button disabled={order.errorType?.startsWith('w2a_')}
                   onClick={async () => {
-                    if (!confirm('This will clear 2A assets and regenerate. Continue?')) return;
+                    if (!confirm('This makes a new base character and all new poses. To keep the current base, use "Redo all poses from this base" under Base Character instead. Continue?')) return;
                     try {
                       const res = await fetch(`/api/admin/orders/${order.orderId}/regenerate-2a`, { method: 'POST' });
                       const data = await res.json();
@@ -2090,10 +2092,15 @@ function OrderDetail() {
                           const resp = await fetch(`/api/admin/orders/${order.orderId}/character-specs`, {
                             method: 'PATCH',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ specs, regenerate: true }),
+                            body: JSON.stringify({ specs }),
                           });
                           const result = await resp.json();
                           if (!resp.ok) throw new Error(result.error || 'Update failed');
+                          const redraw = await fetch(`/api/admin/orders/${order.orderId}/regenerate-2a`, { method: 'POST' });
+                          if (!redraw.ok) {
+                            const problem = await redraw.json().catch(() => ({}));
+                            throw new Error(`The details were saved, but the images were not queued to be redrawn. ${problem.error || ''}`);
+                          }
                           alert('Character specs updated. Order queued for W2A regeneration.');
                           setEditingSpecs(false);
                           await fetchOrder(order.orderId);

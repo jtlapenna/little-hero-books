@@ -125,6 +125,12 @@ async function main() {
       }
       assert.equal(writes, 1, 'generic reset/orphan actions preserve the hold');
     } finally { console.log = priorLog; }
+    const canRetry = async () => (await (await GET(req('/api/admin/w2a-recovery?orderId=TEST-W2A-FAILURE'))).json()).inspectedOrder.safeToRetry;
+    basePresent = true;
+    assert.equal(await canRetry(), false, 'Recovery alone never runs over an existing base');
+    (row!.product_info as any)._w2a_fresh_run = '2026-11-16T05:00:00.000Z';
+    assert.equal(await canRetry(), true, 'An operator who restarted a finished order chose to run over its base');
+    basePresent = false; delete (row!.product_info as any)._w2a_fresh_run;
     dto = await (await GET(req('/api/admin/w2a-recovery?orderId=TEST-W2A-FAILURE'))).json(); assert.equal(dto.inspectedOrder.safeToRetry, true);
     const retry = { action: 'retry', orderId: initial.orderId, executionId: '101', claimStartedAt: failure.claimStartedAt, updatedAt: row!.updated_at };
     assert.equal((await POST(req('/api/admin/w2a-recovery', { ...retry, resolvedCause: true }))).status, 403, 'machine cannot acknowledge resolved cause');
