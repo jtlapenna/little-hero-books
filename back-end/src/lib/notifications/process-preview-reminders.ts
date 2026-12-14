@@ -1,17 +1,22 @@
 import { customerRevisionsRemaining } from '@/lib/customer-corrections';
 /**
- * Process preview reminders: send reminder-day-1, reminder-day-2, or auto-approval
- * message via Amazon Message Center for orders in "pending" approval.
+ * Process preview reminders: send reminder-day-1 or reminder-day-2 for orders in
+ * "pending" approval (Amazon Message Center, or email for D2C).
  *
  * Designed to run from the router cron (no extra Vercel cron needed).
- * Uses PREVIEW_AUTO_APPROVAL_HOURS (default 72) for 24h / 48h / 72h buckets.
+ * 24h and 48h send; from PREVIEW_AUTO_APPROVAL_HOURS (default 72) nothing is sent. Nothing approves
+ * an order automatically, so no message may say that it has.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getActivePreviewToken as realGetActivePreviewToken } from '@/lib/preview-tokens';
 import { sendAmazonPreviewMessage as realSendAmazonPreviewMessage, getAmazonOrderIdForMessaging } from '@/lib/notifications/amazon-message-center';
 import { sendD2CPreviewEmail as realSendD2CPreviewEmail } from '@/lib/notifications/d2c-email';
+import { amazonPreviewMessagingEnabled } from '@/lib/notifications/amazon-messaging-enabled';
 import { isOvernightTestOrder, OVERNIGHT_TEST_SKIP_REASON } from '@/lib/messaging/test-order-guard';
+import { isCancelledOrder } from '@/lib/order-cancellation';
+import { isCancelledInAmazon as realIsCancelledInAmazon, markOrderCancelled } from '@/lib/amazon-cancellations';
+import { reserveReminderSlot } from '@/lib/notifications/reminder-limit';
 
 const REMINDER_HOURS_DAY_1 = 24;
 const REMINDER_HOURS_DAY_2 = 48;
@@ -47,6 +52,7 @@ export interface PreviewReminderDependencies {
   getActivePreviewToken: typeof realGetActivePreviewToken;
   sendAmazonPreviewMessage: typeof realSendAmazonPreviewMessage;
   sendD2CPreviewEmail: typeof realSendD2CPreviewEmail;
+  isCancelledInAmazon: typeof realIsCancelledInAmazon;
 }
 
 export async function processPreviewReminders(
@@ -57,6 +63,7 @@ export async function processPreviewReminders(
   const getActivePreviewToken = dependencies.getActivePreviewToken ?? realGetActivePreviewToken;
   const sendAmazonPreviewMessage = dependencies.sendAmazonPreviewMessage ?? realSendAmazonPreviewMessage;
   const sendD2CPreviewEmail = dependencies.sendD2CPreviewEmail ?? realSendD2CPreviewEmail;
+  const isCancelledInAmazon = dependencies.isCancelledInAmazon ?? realIsCancelledInAmazon;
   const hoursFromEnv = parseInt(String(process.env.PREVIEW_AUTO_APPROVAL_HOURS || '72'), 10);
   const effectiveHours = Number.isFinite(options?.autoApprovalHours)
     ? options!.autoApprovalHours!
@@ -64,9 +71,7 @@ export async function processPreviewReminders(
       ? hoursFromEnv
       : 72;
   
-  const amazonNotificationsEnabled =
-    (process.env.AMAZON_PREVIEW_NOTIFICATIONS_ENABLED ?? '').trim().toLowerCase() === 'true' ||
-    process.env.VERCEL_ENV === 'production';
+  const amazonNotificationsEnabled = amazonPreviewMessagingEnabled();
 
   const skippedReasons: Record<string, number> = {};
   const addSkipReason = (reason: string) => {
@@ -90,7 +95,7 @@ export async function processPreviewReminders(
   const { data: orders, error: fetchError } = await supabase
     .from('orders')
     // Purpose: only consider pending approvals, but still double-check before sending to avoid races.
-    .select('id, orderId, amazon_order_id, product_info, platform, customer_email, customer_approval_status, customer_approval_approved_at, customer_approval_requested_at, preview_reminder_sent, character_specs, revision_count')
+    .select('id, orderId, amazon_order_id, product_info, platform, customer_email, customer_approval_status, customer_approval_approved_at, customer_approval_requested_at, preview_reminder_sent, character_specs, revision_count, execution_status')
     .eq('customer_approval_status', 'pending')
     .not('customer_approval_requested_at', 'is', null);
 
@@ -130,6 +135,12 @@ export async function processPreviewReminders(
     const now = Date.now();
     const hoursSince = (now - requested) / (1000 * 60 * 60);
 
+    if (isCancelledOrder(row)) {
+      result.skipped += 1;
+      addSkipReason('cancelled');
+      continue;
+    }
+
     const orderId = getOrderId(row);
     const amazonOrderId = getAmazonOrderIdForMessaging(row);
     const childName = getChildName(row);
@@ -145,7 +156,7 @@ export async function processPreviewReminders(
     // Resolve the link first. An archive and reimport can reuse the book ID
     // but cannot reuse the row we selected for this reminder.
     const latest = await supabase.from('orders')
-      .select('id, orderId, amazon_order_id, product_info, platform, customer_email, customer_approval_status, customer_approval_approved_at, customer_approval_requested_at, preview_reminder_sent')
+      .select('*')
       .eq('id', row.id).single();
     const current = latest.data;
     if (latest.error) {
@@ -167,7 +178,12 @@ export async function processPreviewReminders(
       addSkipReason('already_approved');
       continue;
     }
-    const recordSent = async (kind: 'auto-approval' | 'reminder-day-1' | 'reminder-day-2') => {
+    if (isCancelledOrder(current)) {
+      result.skipped += 1;
+      addSkipReason('cancelled');
+      continue;
+    }
+    const recordSent = async (kind: 'reminder-day-1' | 'reminder-day-2') => {
       const { data, error } = await supabase.from('orders')
         .update({ preview_reminder_sent: kind, updated_at: new Date().toISOString() })
         .eq('id', row.id).eq('customer_approval_status', 'pending')
@@ -180,119 +196,82 @@ export async function processPreviewReminders(
 
     try {
       if (hoursSince >= effectiveHours) {
-        if (sent === 'auto-approval') continue;
-        if (d2c) {
-          if (!row.customer_email?.trim()) {
-            result.errors.push(`Order ${orderId}: D2C order missing customer_email`);
-            continue;
-          }
-          const response = await sendD2CPreviewEmail({
-            previewTokenId: token.id,
-            to: row.customer_email.trim(),
-            previewUrl,
-            childName,
-            reminderType: 'auto-approval',
-            orderId,
-          });
-          if (response.success) {
-            result.sent += 1;
-            await recordSent('auto-approval');
-          } else {
-            result.errors.push(`Order ${orderId} auto-approval email: ${response.error}`);
-          }
-        } else if (amazonOrderId && amazonNotificationsEnabled) {
-          const response = await sendAmazonPreviewMessage({
-            amazonOrderId,
-            reminderType: 'auto-approval',
-            previewUrl,
-            childName,
-            revisionsRemaining,
-          });
-          if (response.success) {
-            result.sent += 1;
-            await recordSent('auto-approval');
-          } else {
-            result.errors.push(`Order ${orderId} auto-approval message: ${response.error}`);
-          }
-        }
+        // The customer still has to approve; a person has to follow up from here.
+        result.skipped += 1;
+        addSkipReason('review_window_ended');
         continue;
       }
 
+      let kind: 'reminder-day-1' | 'reminder-day-2';
       if (hoursSince >= REMINDER_HOURS_DAY_2) {
         if (sent === 'reminder-day-2' || sent === 'auto-approval') continue;
-        if (d2c) {
-          if (!row.customer_email?.trim()) {
-            result.errors.push(`Order ${orderId}: D2C order missing customer_email`);
-            continue;
-          }
-          const response = await sendD2CPreviewEmail({
-            previewTokenId: token.id,
-            to: row.customer_email.trim(),
-            previewUrl,
-            childName,
-            reminderType: 'reminder-day-2',
-            orderId,
-          });
-          if (response.success) {
-            result.sent += 1;
-            await recordSent('reminder-day-2');
-          } else {
-            result.errors.push(`Order ${orderId} reminder-day-2 email: ${response.error}`);
-          }
-        } else if (amazonOrderId && amazonNotificationsEnabled) {
-          const response = await sendAmazonPreviewMessage({
-            amazonOrderId,
-            reminderType: 'reminder-day-2',
-            previewUrl,
-            childName,
-            revisionsRemaining,
-          });
-          if (response.success) {
-            result.sent += 1;
-            await recordSent('reminder-day-2');
-          } else {
-            result.errors.push(`Order ${orderId} reminder-day-2: ${response.error}`);
-          }
-        }
+        kind = 'reminder-day-2';
+      } else if (hoursSince >= REMINDER_HOURS_DAY_1) {
+        if (sent != null && sent !== '') continue;
+        kind = 'reminder-day-1';
+      } else {
         continue;
       }
 
-      if (hoursSince >= REMINDER_HOURS_DAY_1) {
-        if (sent != null && sent !== '') continue;
-        if (d2c) {
-          if (!row.customer_email?.trim()) {
-            result.errors.push(`Order ${orderId}: D2C order missing customer_email`);
-            continue;
-          }
-          const response = await sendD2CPreviewEmail({
-            previewTokenId: token.id,
-            to: row.customer_email.trim(),
-            previewUrl,
-            childName,
-            reminderType: 'reminder-day-1',
-            orderId,
-          });
-          if (response.success) {
-            result.sent += 1;
-            await recordSent('reminder-day-1');
-          } else {
-            result.errors.push(`Order ${orderId} reminder-day-1 email: ${response.error}`);
-          }
-        } else if (amazonOrderId && amazonNotificationsEnabled) {
-          const response = await sendAmazonPreviewMessage({
-            amazonOrderId,
-            reminderType: 'reminder-day-1',
-            previewUrl,
-            childName,
-            revisionsRemaining,
-          });
-          if (response.success) {
-            result.sent += 1;
-            await recordSent('reminder-day-1');
-          } else {
-            result.errors.push(`Order ${orderId} reminder-day-1: ${response.error}`);
-          }
+      const email = row.customer_email?.trim();
+      if (d2c && !email) {
+        result.errors.push(`Order ${orderId}: D2C order missing customer_email`);
+        continue;
+      }
+      if (!d2c && !(amazonOrderId && amazonNotificationsEnabled)) continue;
+
+      // Ask Amazon now: a cancelled order must not be reminded, and if Amazon cannot say, wait.
+      if (!d2c) {
+        let cancelled: boolean;
+        try {
+          cancelled = await isCancelledInAmazon(amazonOrderId!);
+        } catch {
+          result.errors.push(`Order ${orderId}: could not confirm with Amazon that it is not cancelled`);
+          continue;
         }
+        if (cancelled) {
+          result.skipped += 1;
+          addSkipReason('cancelled');
+          await markOrderCancelled(supabase, current);
+          continue;
+        }
+      }
+
+      const slot = await reserveReminderSlot(supabase, {
+        orderId,
+        channel: d2c ? 'email' : 'amazon_message',
+        recipient: d2c ? email! : `amazon:${amazonOrderId}`,
+        previewTokenId: token.id,
+      });
+      if (!slot.allowed) {
+        result.skipped += 1;
+        addSkipReason('messaged_in_last_day');
+        continue;
+      }
+
+      // A send that throws may still have gone out, so its reservation is left in place.
+      const response = d2c
+        ? await sendD2CPreviewEmail({
+          previewTokenId: token.id,
+          to: email!,
+          previewUrl,
+          childName,
+          reminderType: kind,
+          orderId,
+        })
+        : await sendAmazonPreviewMessage({
+          amazonOrderId: amazonOrderId!,
+          reminderType: kind,
+          previewUrl,
+          childName,
+          revisionsRemaining,
+        });
+      await slot.finish(response.success, response.success ? kind : response.error);
+      if (response.success) {
+        result.sent += 1;
+        await recordSent(kind);
+      } else {
+        result.errors.push(`Order ${orderId} ${kind}: ${response.error}`);
       }
     } catch (err: any) {
       result.errors.push(`Order ${orderId}: ${err?.message ?? err}`);

@@ -9,6 +9,7 @@ import { normalizeW0Manifest } from '@/lib/books/normalize-w0-manifest';
 import { extractManifestKey } from '@/lib/order-paths';
 import { downloadManifest } from '@/lib/r2-service';
 import { supabase } from '@/lib/supabase-client';
+import { isCancelledOrder } from '@/lib/order-cancellation';
 import {
   getPrintGroupProviderBlocker,
   getPrintQueueSuccessMessage,
@@ -447,6 +448,9 @@ async function sendToPrint(
     const currentOrder = (await getOrderFromSupabase(orderId).catch(() => null)) as OrderRowLike | null;
     if (!currentOrder) {
       throw createNotFoundError(`Order ${orderId} not found`);
+    }
+    if (isCancelledOrder(currentOrder)) {
+      throw createValidationError('This order was cancelled, so it cannot be sent to print.');
     }
 
     if (hasAdminWorkflowTestMarker(currentOrder)) {

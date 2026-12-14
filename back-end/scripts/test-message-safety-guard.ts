@@ -24,6 +24,7 @@ let resendCalls = 0, amazonCalls = 0;
 let tokenReadFailed = false;
 let archiveDuringRead = false;
 let replaceAfterIssuance = false;
+let amazonFake: ((url: URL) => Response | null) | null = null;
 const original = globalThis.fetch;
 const logs: string[] = [];
 const keep = { log: console.log, warn: console.warn, error: console.error, info: console.info };
@@ -43,7 +44,7 @@ function matches(row: Row, key: string, filter: string): boolean {
 globalThis.fetch = async (input, init) => {
   const request = input instanceof Request ? input : new Request(input, init), url = new URL(request.url);
   if (url.host === 'api.resend.com') { resendCalls++; return Response.json({ id: 'synthetic-message' }); }
-  if (url.host.endsWith('amazon.com')) { amazonCalls++; return Response.json({ error: 'synthetic_blocked' }, { status: 401 }); }
+  if (url.host.endsWith('amazon.com')) { amazonCalls++; return amazonFake?.(url) ?? Response.json({ error: 'synthetic_blocked' }, { status: 401 }); }
   if (url.host === 'little-hero-orders.synthetic-guard.r2.cloudflarestorage.com') {
     assert.equal(request.method,'GET');
     const prefix='book-finding-our-inner-voice/orders/GUARD-FA';
@@ -109,7 +110,10 @@ async function main() {
       customer_approval_status: 'pending', customer_approval_requested_at: new Date(Date.now() - hours * 3600_000).toISOString(),
       preview_reminder_sent: null, revision_count: 0, product_info: isMarked ? marked : unmarked });
     const sends: string[] = [], updates: Row[] = [];
-    const fakeDb: any = { from: () => {
+    reset();
+    const { supabase: logDb } = await import('../src/lib/supabase-client');
+    const fakeDb: any = { from: (table: string) => {
+      if (table === 'notification_logs') return logDb.from(table);
       let patch: Row | undefined;
       const filters = new Map<string, unknown>();
       const chain: any = { select: () => chain,
@@ -128,11 +132,15 @@ async function main() {
       getActivePreviewToken: async (orderId: string) => ({ token: 'synthetic-token', orderId, expiresAt: '2999-01-01T00:00:00Z' }) as any,
       sendD2CPreviewEmail: async (params: any) => { sends.push(`d2c:${params.reminderType}`); return { success: true, messageId: 'm' }; },
       sendAmazonPreviewMessage: async (params: any) => { sends.push(`amazon:${params.reminderType}`); return { success: true, messageId: 'm' }; },
+      isCancelledInAmazon: async () => false,
     });
-    const expected = hours >= 72 ? 'auto-approval' : hours >= 48 ? 'reminder-day-2' : 'reminder-day-1';
+    const expected = hours >= 48 ? 'reminder-day-2' : 'reminder-day-1';
     if (isMarked) {
       assert.deepEqual(sends, [], `${platform} ${hours}h marked must not send`); assert.deepEqual(updates, [], 'marked order must not record notified state');
       assert.equal(result.sent, 0); assert.equal(result.skipped, 1); assert.equal(result.debug.skippedReasons.overnight_test_order, 1);
+    } else if (hours >= 72) {
+      // Nothing approves an order automatically, so nothing may be sent saying it has.
+      assert.deepEqual([sends, updates], [[], []]); assert.equal(result.debug.skippedReasons.review_window_ended, 1);
     } else {
       assert.deepEqual(sends, [`${platform}:${expected}`]); assert.equal(updates.length, 1); assert.equal(updates[0].preview_reminder_sent, expected); assert.equal(result.sent, 1);
     }
@@ -159,6 +167,19 @@ async function main() {
     assert.deepEqual([sends,writes],[0,0],scenario);
   }
   ok('stale reminders cannot send or update a replacement book');
+  // The live site sets NODE_ENV but no flag and no VERCEL_ENV: reminders must still be on.
+  const { amazonPreviewMessagingEnabled } = await import('../src/lib/notifications/amazon-messaging-enabled');
+  const saved = { ...process.env };
+  const enabled = (flag: string | undefined, node: string) => {
+    delete process.env.AMAZON_PREVIEW_NOTIFICATIONS_ENABLED; delete process.env.NEXT_PUBLIC_AMAZON_PREVIEW_NOTIFICATIONS_ENABLED;
+    delete process.env.VERCEL_ENV; (process.env as Record<string, string>).NODE_ENV = node;
+    if (flag !== undefined) process.env.AMAZON_PREVIEW_NOTIFICATIONS_ENABLED = flag;
+    return amazonPreviewMessagingEnabled();
+  };
+  assert.deepEqual([enabled(undefined, 'production'), enabled('false', 'production'), enabled('true', 'test'), enabled(undefined, 'test')],
+    [true, false, true, false]);
+  process.env = saved;
+  ok('Amazon messages are on in production without a flag, and an explicit flag wins');
   ok('reminders: 3 buckets x d2c/amazon x marked/unmarked (marked: 0 sends, 0 state writes; unmarked: exactly one send + state)');
 
   // 3. print-submitted -> real handler with injected fake senders.
@@ -317,6 +338,125 @@ async function main() {
   ok('D2C preview delivery, reminder failure and unavailable token storage');
   ok('per-book preview status excludes sibling and prior-preview notifications');
   ok('final-approval route: marked -> not attempted, skipped, no transport; unmarked -> attempted and transport reached');
+
+  // 6. One reminder per customer per day, and none for a cancelled order.
+  const { supabase } = await import('../src/lib/supabase-client');
+  const { syncAmazonCancellations, isCancelledInAmazon, listCancelledAmazonOrderIds } = await import('../src/lib/amazon-cancellations');
+  const { calculateOrderStatusFromOrder } = await import('../src/lib/status-service');
+  const { isCancelledOrder } = await import('../src/lib/order-cancellation');
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+  const pending = (over: Row = {}) => order({ platform: 'amazon', amazon_order_id: AMAZON_ID, customer_approval_status: 'pending',
+    customer_approval_requested_at: hoursAgo(25), preview_reminder_sent: null, revision_count: 0, shipped_at: null, ...over });
+  const message = (hours: number, status = 'sent') => ({ id: `old-${hours}`, order_id: 'GUARD-1', notification_type: 'amazon_message',
+    recipient: 'amazon:' + AMAZON_ID, status, created_at: hoursAgo(hours) });
+  let sends: string[] = [], delivered = true;
+  const run = (amazonSays: 'open' | 'cancelled' | 'unknown' = 'open') => processPreviewReminders(supabase, undefined, {
+    getActivePreviewToken: async (orderId: string) => ({ token: 'synthetic-token', orderId, expiresAt: '2999-01-01T00:00:00Z' }) as any,
+    sendAmazonPreviewMessage: async (params: any) => { sends.push(params.reminderType); return delivered ? { success: true, messageId: 'm' } : { success: false, error: 'refused' }; },
+    isCancelledInAmazon: async () => { if (amazonSays === 'unknown') throw new Error('synthetic outage'); return amazonSays === 'cancelled'; },
+  });
+  const start = (rows: Row[], log: Row[] = []) => { reset(); sends = []; delivered = true; tables.orders = rows; tables.notification_logs = log; };
+
+  start([pending()], [message(2)]);
+  assert.equal((await run()).debug.skippedReasons.messaged_in_last_day, 1);
+  assert.deepEqual(sends, []);
+  start([pending()], [message(25)]);
+  await run(); await run();
+  assert.deepEqual(sends, ['reminder-day-1']);
+  assert.deepEqual(tables.notification_logs.map(row => row.status), ['sent', 'sent']);
+  // The day-2 reminder is due, but day-1 went out less than a day ago.
+  tables.orders[0].customer_approval_requested_at = hoursAgo(49);
+  await run();
+  assert.deepEqual(sends, ['reminder-day-1']);
+  start([pending(), pending({ id: 2, orderId: 'GUARD-2' })]);
+  await run();
+  assert.equal(sends.length, 1, 'two books for one buyer get one reminder');
+  start([pending()]);
+  await Promise.all([run(), run()]);
+  assert.ok(sends.length <= 1, 'two runs at once never send twice');
+  start([pending()]);
+  delivered = false; await run();
+  delivered = true; await run();
+  assert.equal(sends.length, 2, 'a refused send does not use up the day');
+  ok('one reminder per customer in 24 hours, across repeat runs, sibling books and concurrent runs');
+
+  start([pending()]);
+  await run('unknown');
+  assert.deepEqual([sends, tables.notification_logs], [[], []]);
+  await run('cancelled');
+  assert.deepEqual([sends, tables.notification_logs], [[], []]);
+  assert.equal(tables.orders[0].status, 'cancelled');
+  assert.ok(isCancelledOrder(tables.orders[0]));
+  await run('open');
+  assert.deepEqual(sends, [], 'a recorded cancellation stays blocked');
+  // A workflow finishing later rewrites execution_status; the order stays cancelled.
+  tables.orders[0].execution_status = 'done';
+  assert.ok(isCancelledOrder(tables.orders[0]));
+  assert.equal(calculateOrderStatusFromOrder({ ...tables.orders[0], lulu_status: 'SHIPPED' }), 'cancelled');
+  assert.equal(tables.orders[0].product_info.bookId, unmarked.bookId);
+  ok('no reminder for a cancelled order, or when Amazon cannot confirm; the cancellation sticks');
+
+  start([pending(), pending({ id: 2, orderId: 'GUARD-2', amazon_order_id: '999-0000000-0000000' }),
+    pending({ id: 3, orderId: 'GUARD-3', gelato_status: 'passed' }), pending({ id: 4, orderId: 'GUARD-4', platform: 'd2c' }),
+    pending({ id: 5, orderId: 'GUARD-5', shipped_at: hoursAgo(1) })]);
+  const synced = await syncAmazonCancellations(supabase, { listCancelled: async () => new Set([AMAZON_ID]) });
+  assert.deepEqual(synced, { cancelled: ['GUARD-1', 'GUARD-3'], atPrinter: ['GUARD-3'], errors: [] });
+  assert.deepEqual(tables.orders.map(isCancelledOrder), [true, false, true, false, false]);
+  const asked: URL[] = [];
+  amazonFake = url => {
+    if (url.host === 'api.amazon.com') return Response.json({ access_token: 'synthetic-access', expires_in: 3600 });
+    asked.push(url);
+    if (url.pathname === `/orders/v0/orders/${AMAZON_ID}`) return Response.json({ payload: { OrderStatus: 'Canceled' } });
+    if (url.pathname !== '/orders/v0/orders') return null;
+    return url.searchParams.get('NextToken')
+      ? Response.json({ payload: { Orders: [{ AmazonOrderId: 'B', OrderStatus: 'Canceled' }] } })
+      : Response.json({ payload: { Orders: [{ AmazonOrderId: 'A', OrderStatus: 'Canceled' }], NextToken: 'next' } });
+  };
+  assert.deepEqual([...(await listCancelledAmazonOrderIds())], ['A', 'B']);
+  assert.equal(asked[0].searchParams.get('OrderStatuses'), 'Canceled');
+  assert.ok(asked[0].searchParams.get('LastUpdatedAfter'));
+  assert.equal(await isCancelledInAmazon(AMAZON_ID), true);
+  ok('sync marks only open Amazon orders that Amazon reports cancelled, and flags ones at the printer');
+
+  // The database refuses to change an order mid-handoff to the printer; the warning still has to reach us.
+  start([pending({ print_submission_id: 'synthetic-submission', updated_at: 'stale' })]);
+  const refusing: any = { from: (table: string) => {
+    const real: any = supabase.from(table);
+    return { select: (...args: unknown[]) => real.select(...args), update: () => {
+      const chain: any = { eq: () => chain, select: async () => ({ data: null, error: { message: 'frozen while owned' } }) };
+      return chain;
+    } };
+  } };
+  const held = await syncAmazonCancellations(refusing, { listCancelled: async () => new Set([AMAZON_ID]) });
+  assert.deepEqual([held.cancelled, held.atPrinter, held.errors.length], [[], ['GUARD-1'], 1]);
+
+  const { mapSupabaseOrderToOrder } = await import('../src/lib/order-mapper');
+  const { getDisplayStatusForOrder } = await import('../src/lib/status-display');
+  const { getStatusLabel } = await import('../src/constants/statuses');
+  const shown = async (over: Row) => getDisplayStatusForOrder(await mapSupabaseOrderToOrder(pending(over) as any, { includeStatus: false }) as any);
+  assert.equal((await shown({ status: 'pending_customer_approval' })).workflowStatus, 'awaiting_customer');
+  const gone = await shown({ status: 'cancelled', execution_status: 'processing', product_info: { ...unmarked, _amazon_cancelled_at: hoursAgo(1) } });
+  assert.deepEqual([gone.workflowStatus, gone.technicalStatus, getStatusLabel(gone.workflowStatus)], ['cancelled', undefined, 'Cancelled']);
+  ok('the admin shows a cancelled order as Cancelled, and a refused write still warns about the printer');
+
+  const byHand = async () => {
+    const response = await previewRoute.POST(new NextRequest('https://api.example.test/api/notifications/preview/amazon', {
+      method: 'POST', body: JSON.stringify({ orderId: 'GUARD-1', token: 'synthetic-token', reminderType: 'reminder-day-1' }) }));
+    return response.status;
+  };
+  const liveToken = { order_id: 'GUARD-1', token: 'synthetic-token', expires_at: new Date(Date.now() + 60_000).toISOString() };
+  start([pending()]); tables.preview_tokens = [liveToken];
+  assert.equal(await byHand(), 409);
+  assert.equal(tables.orders[0].status, 'cancelled');
+  assert.equal(tables.notification_logs.length, 0);
+  amazonFake = url => url.host === 'api.amazon.com'
+    ? Response.json({ access_token: 'synthetic-access', expires_in: 3600 })
+    : url.pathname.startsWith('/orders/') ? Response.json({ payload: { OrderStatus: 'Unshipped' } }) : null;
+  start([pending()], [message(2)]); tables.preview_tokens = [liveToken];
+  assert.equal(await byHand(), 429);
+  assert.equal(tables.notification_logs.length, 1);
+  amazonFake = null;
+  ok('hand-sent reminders follow the same daily limit and cancellation block');
 }
 
 main().then(() => keep.log(`PASS test-message-safety-guard: ${checks} groups; zero live requests`), error => {

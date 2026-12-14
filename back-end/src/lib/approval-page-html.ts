@@ -172,12 +172,12 @@ export function buildApprovalPageHtml(
         <li>Click "Approve Book" when you're ready</li>
         <li>If you need any changes, click "I need a correction" and let us know</li>
       </ol>
-      <p><strong>Note:</strong> If we don't hear from you within 3 days, we'll automatically approve your book and begin printing.</p>
+      <p><strong>Note:</strong> We only print after you approve, and your preview link expires after a few days, so please respond soon.</p>
     </div>
     
     <div class="footer">
       ${footerOrderLine}
-      <p>Every child is the hero of their own story.<br>Little Hero Books</p>
+      <p>Every child is the hero of their own story.<br>Little Hero Labs</p>
     </div>
   </div>
 </body>

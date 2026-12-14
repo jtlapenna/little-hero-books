@@ -1,3 +1,4 @@
+import { amazonPreviewMessagingEnabled } from '@/lib/notifications/amazon-messaging-enabled';
 import { NextResponse } from 'next/server';
 import { getAmazonMessagingConfig } from '@/lib/notifications/amazon-message-center';
 import {
@@ -41,7 +42,7 @@ export async function GET() {
                       process.env.NEXT_PUBLIC_AMAZON_PREVIEW_NOTIFICATIONS_ENABLED ||
                       null;
     const envValue = rawEnvVar?.trim().toLowerCase();
-    const notificationsEnabled = envValue === 'true';
+    const notificationsEnabled = amazonPreviewMessagingEnabled();
 
     // Get all Amazon-related env vars for debugging
     const allAmazonEnvVars: Record<string, string> = {};
@@ -153,7 +154,7 @@ export async function GET() {
         enabled: notificationsEnabled,
         note: notificationsEnabled 
           ? 'Notifications are enabled' 
-          : 'Notifications are disabled - set AMAZON_PREVIEW_NOTIFICATIONS_ENABLED=true to enable'
+          : 'Notifications are disabled - check AMAZON_PREVIEW_NOTIFICATIONS_ENABLED'
       },
       config: {
         lwaClientId: config.lwaClientId ? `${config.lwaClientId.substring(0, 10)}...` : 'missing',

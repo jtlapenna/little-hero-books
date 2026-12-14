@@ -411,7 +411,7 @@ function buildPreviewBodyText(params: {
   const child = params.childName ?? 'your child';
   const linkLine = `Review and approve here: ${params.previewUrl}`;
   const threeDayLine =
-    "Please respond within 3 days or we'll approve automatically and begin printing.";
+    "We only print after you approve, and your preview link expires after a few days, so please respond soon.";
   const signOff = "Every child is the hero of their own story.\n— Little Hero Labs";
 
   switch (params.reminderType) {
@@ -434,7 +434,7 @@ function buildPreviewBodyHtml(params: {
   reminderType: D2CReminderType;
 }): { heading: string; body: string; showButton: boolean; urgencyText?: string } {
   const child = params.childName ?? 'your child';
-  const threeDayNote = "Please respond within 3 days or we'll approve automatically and begin printing.";
+  const threeDayNote = "We only print after you approve, and your preview link expires after a few days, so please respond soon.";
 
   switch (params.reminderType) {
     case 'initial':

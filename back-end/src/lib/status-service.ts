@@ -1,6 +1,7 @@
 import { gelatoOrderStatus } from './books/gelato-consumer-status';
 import { getOrderFromSupabase, updateOrderInSupabase } from './supabase-client';
 import { OrderStatus, LuluStatus } from '@/constants/statuses';
+import { isCancelledOrder } from './order-cancellation';
 
 /**
  * Calculate order status based on current state
@@ -27,6 +28,7 @@ export type StatusCalculationOrder = {
   review_stages?: { preBria?: { status?: string }; postBria?: { status?: string }; postPdf?: { status?: string } };
   print_provider?: string | null; gelato_status?: string | null; gelato_order_type?: string | null; gelato_action_reason?: string | null;
   lulu_status?: string | null; customer_approval_required?: boolean; customer_approval_status?: string; workflow_step?: string; queued_at?: unknown;
+  product_info?: unknown;
 };
 
 // Pure form lets exact-row writers calculate the same status without resolving an alias again.
@@ -37,6 +39,11 @@ export function calculateOrderStatusFromOrder(order: StatusCalculationOrder | nu
     return OrderStatus.NEW;
   }
   
+  // A cancelled order stays cancelled, whatever its workflow or printer fields say.
+  if (isCancelledOrder(order)) {
+    return OrderStatus.CANCELLED;
+  }
+
   // 0. Check execution_status first (highest priority for manual review/errors)
   if (order.execution_status === 'error_requires_manual_review') {
     return OrderStatus.ACTION_REQUIRED;

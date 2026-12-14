@@ -51,6 +51,7 @@ export function OrdersTable({ orders, onOrderClick, onArchiveOrder, archiving, t
     { value: DisplayStatus.SHIPPED, label: 'Shipped' },
     { value: DisplayStatus.DELIVERED, label: 'Delivered' },
     { value: DisplayStatus.ACTION_REQUIRED, label: 'Action Required' },
+    { value: DisplayStatus.CANCELLED, label: 'Cancelled' },
   ];
 
   return (

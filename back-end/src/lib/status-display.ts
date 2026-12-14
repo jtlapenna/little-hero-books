@@ -402,6 +402,17 @@ export function getDisplayStatusForOrder(order: Order): DisplayStatusMetadata {
     };
   }
 
+  // Nothing is due on a cancelled order, so no stage or error badge competes with it, and it
+  // stays out of the working queues.
+  if (order.isCancelled) {
+    return {
+      workflowStatus: DisplayStatus.CANCELLED,
+      technicalStatus: undefined,
+      status: DisplayStatus.CANCELLED,
+      phase: OrderPhase.ARCHIVED,
+    };
+  }
+
   // Step 1: Detect all technical errors first
   const detectedErrors = detectOrderErrors(order);
   const technicalStatus = detectedErrors.length > 1 
