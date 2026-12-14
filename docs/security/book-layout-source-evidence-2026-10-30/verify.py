@@ -304,6 +304,7 @@ ADDED = {
 }
 REBOUND = {
     'back-end/src/lib/books/gelato-lifecycle.ts',
+    'back-end/src/lib/books/gelato-provider-snapshot.ts',
     'back-end/scripts/test-w2a-frozen-generation-input.ts',
     'back-end/scripts/test-w2a-base-input.ts',
     'back-end/package-lock.json',

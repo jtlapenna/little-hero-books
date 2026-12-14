@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import configFile from '../src/lib/books/configs/book-finding-our-inner-voice/v2.json';
 import { GelatoPrintConfigSchema } from '../src/lib/books/types';
-import { GelatoProviderOrderSchema } from '../src/lib/books/gelato-provider-snapshot';
+import { GelatoProviderOrderSchema, validateGelatoConnectedOrders } from '../src/lib/books/gelato-provider-snapshot';
 import { buildGelatoLifecycleResults, gelatoPackagesForItem, gelatoSnapshotDigest, recoverGelatoSubmission, refreshGelatoSubmission, cancelGelatoSubmission } from '../src/lib/books/gelato-lifecycle';
 import { canCancelGelatoOrder, gelatoTransitionReason } from '../src/lib/books/gelato-status';
 import type { GelatoSubmissionContext } from '../src/lib/books/gelato-submission-store';
@@ -117,6 +117,23 @@ async function main() {
     assert.equal(verifiedFiles, children, 'Conversion still verifies every provider-stored file');
     await assert.rejects(refreshGelatoSubmission(cohort.submission.id, { store: { ...store, transition: async (name: string) => { assert.equal(name, 'hold_gelato_provider_refresh'); return {}; } }, get: async () => storedOrder, verifyStoredFile: async () => false }), /valid provider snapshot/);
   }
+  // A draft paid for in the Gelato dashboard can go to print on another USPS service than was requested.
+  const otherService = GelatoProviderOrderSchema.parse({ ...converted, fulfillmentStatus: 'in_production', updatedAt: '2026-10-11T12:30:00Z',
+    items: [{ ...converted.items[0], fulfillmentStatus: 'in_production' }], shipment: { shipmentMethodUid: 'usps_priority_mail', packages: [] } });
+  let applied: ReturnType<typeof buildGelatoLifecycleResults> = [];
+  const serviceStore = { load: async () => draftContext, transition: async (name: string, parameters: Record<string, unknown>) => {
+    if (name === 'apply_gelato_provider_snapshots') applied = parameters.p_results as typeof applied;
+    return {};
+  } };
+  assert.equal((await refreshGelatoSubmission(draftContext.submission.id, { store: serviceStore, get: async () => otherService })).needsAttention, false);
+  assert.deepEqual([applied[0].orderType, applied[0].status, applied[0].actionReason], ['order', 'in_production', null]);
+  for (const refused of [
+    { ...otherService, shipment: { shipmentMethodUid: 'ups_ground', packages: [] } },
+    { ...draft, shipment: { shipmentMethodUid: 'usps_priority_mail', packages: [] } },
+  ]) await assert.rejects(refreshGelatoSubmission(draftContext.submission.id, { store: serviceStore, get: async () => refused }), /valid provider snapshot/);
+  // Submission, release and recovery do not opt in.
+  assert.throws(() => validateGelatoConnectedOrders([otherService], snapshot.request as Parameters<typeof validateGelatoConnectedOrders>[1]), /request identity/);
+
   let persist = 0;
   const store = { load: async () => context, transition: async (name: string) => {
     if (name === 'begin_gelato_reconciliation') return { recover: true, claimToken: '22222222-2222-4222-8222-222222222222' };
