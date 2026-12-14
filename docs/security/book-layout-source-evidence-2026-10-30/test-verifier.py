@@ -254,7 +254,7 @@ for case in original_cases + added_cases:
             expected = 'Unexpected execution authority'
         elif case == 'unauthorized-source-rebind':
             # Keep this probe on an inherited path outside the reviewed rebind ledger.
-            path = root / 'back-end/src/lib/books/gelato-provider-snapshot.ts'
+            path = root / 'back-end/src/lib/books/gelato-api-contract.ts'
             path.write_text(path.read_text() + '\n# SYNTHETIC CORRUPTION\n')
             next(item for item in manifest['files'] if item['path'] == str(path.relative_to(root)))['sha256'] = sha(path)
             sources = [item for item in manifest['files'] if item['kind'] == 'source']

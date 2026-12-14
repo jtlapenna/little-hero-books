@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "c04f2714c4a3856b0c0c63fa72db7936ca9655b03aefee2eb3b7acf5c2dcf767",
+  "sourceSnapshotSha256": "546f37d91c25fc37fe76b505a419cbbfebc71953ed8eb8c9cb15df293397fcfc",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -337,6 +337,7 @@
     "back-end/src/lib/books/gelato-api-client.ts",
     "back-end/src/lib/books/gelato-lifecycle.ts",
     "back-end/src/lib/books/gelato-print-admission.ts",
+    "back-end/src/lib/books/gelato-provider-snapshot.ts",
     "back-end/src/lib/books/gelato-stored-file.ts",
     "back-end/src/lib/books/gelato-submission.ts",
     "back-end/src/lib/books/types.ts",
@@ -846,7 +847,7 @@
     {
       "path": "back-end/scripts/test-gelato-lifecycle.ts",
       "kind": "source",
-      "sha256": "d275ae9bcf37d47d936e29f679e18316ff37eb01ece92e97109cdb92832f8dc2"
+      "sha256": "f33fa0c051597c50e2b0c013e69e318152f19ac2254ca6af4526b1c05fd162f7"
     },
     {
       "path": "back-end/scripts/test-gelato-local-journey.ts",
@@ -1666,7 +1667,7 @@
     {
       "path": "back-end/src/lib/books/gelato-lifecycle.ts",
       "kind": "source",
-      "sha256": "4f522e0a992fed61e80f4f94daf324a210003ce4fa8c511d436166f1c3202eb6"
+      "sha256": "e8e1286c7e86f5b9d48d45d207a3ec7c5c5f2173bf69e5e2a3f9ced43966ffb0"
     },
     {
       "path": "back-end/src/lib/books/gelato-native-queue.ts",
@@ -1706,7 +1707,7 @@
     {
       "path": "back-end/src/lib/books/gelato-provider-snapshot.ts",
       "kind": "source",
-      "sha256": "5608c2af72236181b49712552f27902649f45b9284152beb21679900a221b089"
+      "sha256": "04951a5d112e1fce3716269bdf0b0bcec6fc31d33bbe22e7a0b42289942648cb"
     },
     {
       "path": "back-end/src/lib/books/gelato-release-review.ts",
@@ -2351,12 +2352,12 @@
     {
       "path": "docs/security/book-layout-source-evidence-2026-10-30/test-verifier.py",
       "kind": "evidence",
-      "sha256": "a1eb854931f02bcd1f73c5d338b37c59fdd288c9a80ffa7fada54c0b4584564d"
+      "sha256": "7c9ce722607a7785530684fd62d616e1b6d6146e721e0735ae40370175776dbb"
     },
     {
       "path": "docs/security/book-layout-source-evidence-2026-10-30/verify.py",
       "kind": "evidence",
-      "sha256": "2f7bcad3a3ab1c9b5f0774015dcfa525289c1d0b5051832d9d56bfa84d80d53b"
+      "sha256": "6162ce92d9483780545d5eba1226fc5b090ff9ba3e6636b3a27e53347d413d42"
     },
     {
       "path": "docs/security/lhl-cron-source-evidence-2026-10-23/manifest.json",
