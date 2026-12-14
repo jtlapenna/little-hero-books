@@ -8,6 +8,8 @@
 import crypto from 'crypto';
 import { supabase } from './supabase-client';
 
+const PREVIEW_LINK_HOURS = 72;
+
 interface PreviewTokenRow {
   order_row_id?: number | null;
   id?: string;
@@ -53,8 +55,7 @@ async function createPreviewTokenRecord(
   const hash = crypto.createHash('sha256').update(randomBytes).digest('hex');
   const token = `${orderId}-${hash.substring(0, 16)}`;
 
-  const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + 3);
+  const expiresAt = new Date(Date.now() + PREVIEW_LINK_HOURS * 60 * 60 * 1000);
   const expiresAtIso = expiresAt.toISOString();
 
   const { data, error } = await supabase
@@ -246,13 +247,19 @@ export async function getPreviewTokenForOrderLink(
   return row ? mapPreviewTokenRow(row) : null;
 }
 
+/**
+ * The link to send with a preview. Each send restarts the reminders, so an older link is replaced
+ * rather than left to expire before the reminders that point to it. The old one keeps working
+ * until its own expiry.
+ */
 export async function ensureActivePreviewToken(
   orderId: string,
   orderRowId: number,
 ): Promise<EnsurePreviewTokenResult> {
   const existing = await getActivePreviewToken(orderId, { throwOnError: true });
 
-  if (existing) {
+  // An hour of slack lets a double click reuse the link just issued.
+  if (existing && Date.parse(existing.expiresAt) - Date.now() > (PREVIEW_LINK_HOURS - 1) * 60 * 60 * 1000) {
     return { record: existing, created: false };
   }
 

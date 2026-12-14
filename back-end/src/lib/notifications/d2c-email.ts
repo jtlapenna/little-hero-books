@@ -10,8 +10,7 @@ import { buildEmailHtml, buildStepsList, buildParagraph, buildEmphasis, buildSib
 export type D2CReminderType =
   | 'initial'
   | 'reminder-day-1'
-  | 'reminder-day-2'
-  | 'auto-approval';
+  | 'reminder-day-2';
 
 export interface SendD2COrderConfirmationEmailParams {
   to: string;
@@ -396,8 +395,6 @@ function buildPreviewSubject(reminderType: D2CReminderType): string {
       return "Reminder: Approve your child's book preview — Little Hero Labs";
     case 'reminder-day-2':
       return "Last reminder: Approve your child's book — Little Hero Labs";
-    case 'auto-approval':
-      return "We're approving your book and starting print — Little Hero Labs";
     default:
       return "Your book preview is ready — Little Hero Labs";
   }
@@ -421,8 +418,6 @@ function buildPreviewBodyText(params: {
       return `This is a friendly reminder — ${child}'s book preview is waiting for your approval.\n\n${linkLine}\n\n${threeDayLine}\n\n${signOff}`;
     case 'reminder-day-2':
       return `Last reminder — please approve ${child}'s book soon so we can start printing.\n\n${linkLine}\n\n${threeDayLine}\n\n${signOff}`;
-    case 'auto-approval':
-      return `We haven't heard back yet, so we're approving ${child}'s book and starting print. You can still view the preview: ${params.previewUrl}\n\n${signOff}`;
     default:
       return `Your book preview is ready. ${linkLine}\n\n${threeDayLine}\n\n${signOff}`;
   }
@@ -460,13 +455,6 @@ function buildPreviewBodyHtml(params: {
               buildParagraph("We want to make sure you're happy with your book before we print it!"),
         showButton: true,
         urgencyText: threeDayNote,
-      };
-    case 'auto-approval':
-      return {
-        heading: `${child}'s book is going to print!`,
-        body: buildParagraph(`We haven't heard back yet, so we're approving <strong>${child}'s</strong> book and starting print.`) +
-              buildParagraph("You can still view the preview using the button below."),
-        showButton: true,
       };
     default:
       return {

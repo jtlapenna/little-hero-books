@@ -18,7 +18,7 @@ import {
 export { resolveAmazonOrderId as getAmazonOrderIdForMessaging } from '@/lib/amazon-sp-api';
 export { getAccessToken, callSellingPartnerApi } from '@/lib/amazon-sp-api';
 
-type ReminderType = 'initial' | 'reminder-day-1' | 'reminder-day-2' | 'auto-approval';
+type ReminderType = 'initial' | 'reminder-day-1' | 'reminder-day-2';
 
 // Messaging config extends base SP-API config with messaging-specific fields
 export type AmazonMessagingConfig = AmazonSpApiConfig & {
@@ -500,8 +500,7 @@ async function sendConfirmOrderDetails(options: SendConfirmOrderDetailsOptions) 
   const reminders: Record<ReminderType, string> = {
     initial: `Hi! Great news — ${child}'s personalized storybook is ready to see!\n\nClick the link below to view the preview and approve it for printing:\n\n${options.previewUrl}\n\nWe're so excited for you to see it. We only print after you approve, and the link expires after a few days, so please approve it or ask for a change soon.\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
     'reminder-day-1': `Friendly reminder: ${child}'s story is waiting for your review!\n\nView the preview here:\n${options.previewUrl}\n\nPlease take a look in the next day or two.\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
-    'reminder-day-2': `Last reminder: ${child}'s book is waiting for your OK, and we can't print it without one.\n\nYour preview link expires soon:\n${options.previewUrl}\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
-    'auto-approval': `Good news: we've approved ${child}'s book and production has started!\n\nYou can still view the preview here: ${options.previewUrl}\n\nEvery child is the hero of their own story.\n— Little Hero Labs`
+    'reminder-day-2': `Last reminder: ${child}'s book is waiting for your OK, and we can't print it without one.\n\nYour preview link expires soon:\n${options.previewUrl}\n\nEvery child is the hero of their own story.\n— Little Hero Labs`
   };
 
   const messageText = reminders[options.reminderType] || reminders.initial;

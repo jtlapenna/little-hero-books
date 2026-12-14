@@ -10,9 +10,31 @@ import { gelatoCustomerStatusMessage } from '@/lib/books/gelato-consumer-status'
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizePreviewOrder, findExactPreviewOrder, findExactPreviewGroup, canonicalPreviewOrderId, privatePreviewHeaders } from '@/lib/customer-preview-access';
 import { emailsMatchForLookup } from '@/lib/customer-email';
+import { isCancelledOrder } from '@/lib/order-cancellation';
 
 const corsHeaders = privatePreviewHeaders;
 export async function OPTIONS() { return new NextResponse(null, { status: 204, headers: corsHeaders }); }
+
+const PRINT_PATH_STATUSES = new Set(['customer_approved', 'pending_print', 'print_submission_in_progress',
+  'print_submission_completed', 'in_production', 'pending_shipping', 'shipped', 'delivered', 'completed']);
+
+/**
+ * What to say when printing must not be mentioned: the order is cancelled, or the printer has
+ * nothing and the book is not approved. Returns null when the printer wording applies.
+ */
+function getUnprintedStatusMessage(order: Record<string, unknown>) {
+  if (isCancelledOrder(order)) return { short: 'Canceled', long: 'Your order has been canceled.', icon: '❌', color: 'gray' };
+  const atPrinter = [order.lulu_status, order.luluStatus, order.gelato_status, order.gelato_order_type, order.gelato_action_reason].some(Boolean);
+  const approval = order.customer_approval_status || order.customerApprovalStatus;
+  if (atPrinter || approval === 'approved' || PRINT_PATH_STATUSES.has(String(order.status))) return null;
+  if (approval === 'revision_requested') {
+    return { short: 'Correction Requested', long: 'We have your correction request. We only print after you approve the updated book.', icon: '✏️', color: 'blue' };
+  }
+  if (approval === 'pending') {
+    return { short: 'Waiting for Your Approval', long: 'Your preview is ready to review. We only print after you approve it.', icon: '👀', color: 'blue' };
+  }
+  return { short: 'Order Received', long: 'We have your order. You will get a preview to approve before we print anything.', icon: '⏳', color: 'blue' };
+}
 
 /**
  * Map Lulu status to customer-friendly message
@@ -168,7 +190,7 @@ export async function GET(
     const luluStatus = typeof luluStatusValue === 'string' ? luluStatusValue : null;
     const orderStatus = typeof order.status === 'string' ? order.status : null;
     const isGelato = orderRecord.print_provider === 'gelato';
-    const statusInfo = isGelato ? gelatoCustomerStatusMessage(typeof orderRecord.gelato_status === 'string' ? orderRecord.gelato_status : null, typeof orderRecord.gelato_order_type === 'string' ? orderRecord.gelato_order_type : null, typeof orderRecord.gelato_action_reason === 'string' ? orderRecord.gelato_action_reason : null) : getCustomerStatusMessage(luluStatus, orderStatus);
+    const statusInfo = getUnprintedStatusMessage(orderRecord) ?? (isGelato ? gelatoCustomerStatusMessage(typeof orderRecord.gelato_status === 'string' ? orderRecord.gelato_status : null, typeof orderRecord.gelato_order_type === 'string' ? orderRecord.gelato_order_type : null, typeof orderRecord.gelato_action_reason === 'string' ? orderRecord.gelato_action_reason : null) : getCustomerStatusMessage(luluStatus, orderStatus));
     const packages = isGelato && Array.isArray(orderRecord.gelato_tracking) ? orderRecord.gelato_tracking.filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object' && !Array.isArray(entry)) : [];
     const scalarPackage = packages.length === 1 ? packages[0] : null;
 

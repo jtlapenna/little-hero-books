@@ -124,7 +124,7 @@ PREVIEW_AUTO_APPROVAL_HOURS=72
 | `AWS_SECRET_ACCESS_KEY` | ✅ Yes | IAM Secret Key | Long random string |
 | `AWS_REGION` | ✅ Yes | AWS Region | `us-east-1` |
 | `CUSTOMER_SITE_URL` | ✅ Yes | Customer site URL | `https://littleherolabs.com` |
-| `PREVIEW_AUTO_APPROVAL_HOURS` | ❌ No | Auto-approval time | `72` (default) |
+| `PREVIEW_AUTO_APPROVAL_HOURS` | ❌ No | Hours after a preview is sent when reminders stop | `72` (default) |
 
 ---
 
@@ -254,8 +254,7 @@ Tap below to review Alex's Adventure Compass story:
 
 You have 2 free revisions remaining.
 
-If we do not hear from you within three days, we will approve 
-the story automatically and move it into production.
+We only print after you approve.
 
 Need help? Reply to this message or email hello@littleherobooks.com.
 
@@ -442,7 +441,7 @@ ORDER BY created_at DESC;
 {
   orderId: string;        // Order ID from Supabase
   token: string;          // Preview token from /api/preview/generate-token
-  reminderType?: 'initial' | 'reminder-day-1' | 'reminder-day-2' | 'auto-approval';
+  reminderType?: 'initial' | 'reminder-day-1' | 'reminder-day-2';
 }
 ```
 
@@ -493,16 +492,9 @@ Sent 48 hours after initial message if no response.
 
 **Timing**: 48 hours after initial message
 
-**Content**: "Final reminder: automatic approval fires tomorrow unless you request a revision."
+**Content**: "Last reminder: your book is waiting for your OK, and we can't print it without one."
 
----
-
-### **4. Auto-Approval** (`auto-approval`)
-Sent when order is auto-approved after 72 hours.
-
-**Timing**: 72 hours after initial message
-
-**Content**: "Action completed: we approved your story automatically so production can begin right away."
+Nothing approves a book automatically. Reminders stop 72 hours after the preview was last sent.
 
 ---
 
