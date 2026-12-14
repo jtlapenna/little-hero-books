@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { buildValidatedW2ABootstrapManifest } from '@/app/api/internal/w2a/bootstrap-manifest/route';
 import { requireAdminAuth } from '@/lib/admin-auth';
 import { buildW2ABaseInput } from '@/lib/books/w2a-base-input';
 import { candidateBaseKey, previousBaseKey } from '@/lib/books/kept-base';
@@ -60,10 +61,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const hints = buildManifestKeyHintOptionsFromOrderLike(order);
     const { bookId, orderPrefix } = resolveOrderPathContext(perBookId, hints);
     const oneManifestUrl = text(order.one_manifest_url);
-    // The order's frozen intake file supplies the child's details; the row is only a fallback.
+    // The order's frozen intake file supplies the child's details and the book format and version,
+    // read the same way the workflow reads them. Without them the format is guessed.
+    const intake = oneManifestUrl ? await buildValidatedW2ABootstrapManifest({ orderId: perBookId, oneManifestUrl }) : null;
     const input = await buildW2ABaseInput({
-      orderId: perBookId, bookId, orderPrefix, characterHash,
-      ...(oneManifestUrl ? { oneManifestUrl } : { characterSpecs: record(order.character_specs) }),
+      orderId: perBookId, orderPrefix, characterHash,
+      ...(intake
+        ? { oneManifestUrl, bookId: intake.bookId, formatId: 'formatId' in intake ? intake.formatId : undefined,
+            configVersion: 'configVersion' in intake ? intake.configVersion : undefined }
+        : { bookId, characterSpecs: record(order.character_specs) }),
     }, { defaultBackendUrl: request.nextUrl.origin });
     const candidateKey = candidateBaseKey(input.baseCharacterKey);
 
