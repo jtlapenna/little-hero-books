@@ -5,7 +5,7 @@ export function ReopenAfterCorrection({ disabled, onReopen }: { disabled: boolea
   function reopen(notifyCustomer: boolean) {
     const question = notifyCustomer
       ? 'This sends the customer the standard preview message with a new link. Continue?'
-      : 'This re-opens approval with the book exactly as it is now. No message is sent. Continue?';
+      : 'This re-opens approval with the book exactly as it is now. No message is sent now, but the usual 24 and 48 hour reminders still apply. Continue?';
     if (window.confirm(question)) onReopen(notifyCustomer);
   }
 

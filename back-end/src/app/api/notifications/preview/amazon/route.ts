@@ -18,7 +18,7 @@ const requestSchema = z.object({
   orderId: z.string().min(1, 'orderId is required'),
   token: z.string().min(1, 'token is required'),
   reminderType: z
-    .enum(['initial', 'reminder-day-1', 'reminder-day-2', 'auto-approval'])
+    .enum(['initial', 'reminder-day-1', 'reminder-day-2'])
     .default('initial')
 });
 

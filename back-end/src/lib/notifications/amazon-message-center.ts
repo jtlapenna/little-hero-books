@@ -159,7 +159,7 @@ export async function sendAmazonPreviewMessage(
     let messageResponse;
     if (messageTypeCheck.allowedType === 'confirmCustomizationDetails') {
       const rawMessageBody =
-        `Your book preview is ready. Open the attached file and click the link to review and approve, or copy this link: ${params.previewUrl}. Please approve it or ask for a change within 3 days so we can get it printed.`;
+        `Your book preview is ready. Open the attached file and click the link to review and approve, or copy this link: ${params.previewUrl}. We only print after you approve, and the link expires after a few days, so please approve it or ask for a change soon.`;
       messageResponse = await sendConfirmCustomizationDetails({
         amazonOrderId: params.amazonOrderId,
         accessToken,
@@ -498,7 +498,7 @@ interface SendConfirmOrderDetailsOptions {
 async function sendConfirmOrderDetails(options: SendConfirmOrderDetailsOptions) {
   const child = options.childName || 'your child';
   const reminders: Record<ReminderType, string> = {
-    initial: `Hi! Great news — ${child}'s personalized storybook is ready to see!\n\nClick the link below to view the preview and approve it for printing:\n\n${options.previewUrl}\n\nWe're so excited for you to see it. Your link works for 3 days, so please approve it or ask for a change before then and we can get it printed.\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
+    initial: `Hi! Great news — ${child}'s personalized storybook is ready to see!\n\nClick the link below to view the preview and approve it for printing:\n\n${options.previewUrl}\n\nWe're so excited for you to see it. We only print after you approve, and the link expires after a few days, so please approve it or ask for a change soon.\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
     'reminder-day-1': `Friendly reminder: ${child}'s story is waiting for your review!\n\nView the preview here:\n${options.previewUrl}\n\nPlease take a look in the next day or two.\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
     'reminder-day-2': `Last reminder: ${child}'s book is waiting for your OK, and we can't print it without one.\n\nYour preview link expires soon:\n${options.previewUrl}\n\nEvery child is the hero of their own story.\n— Little Hero Labs`,
     'auto-approval': `Good news: we've approved ${child}'s book and production has started!\n\nYou can still view the preview here: ${options.previewUrl}\n\nEvery child is the hero of their own story.\n— Little Hero Labs`
