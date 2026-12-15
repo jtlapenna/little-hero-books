@@ -904,7 +904,8 @@ function OrderDetail() {
       });
       const body = await readJsonResponse(response);
       if (!response.ok || body.success !== true) throw Error(extractApiErrorMessage(body,'Could not confirm recovery.'));
-      if (isCurrent()) setBackgroundMessage('Background removal queued. Completed poses will be kept.');
+      if (isCurrent()) setBackgroundMessage(body.claimed ? 'Background removal resumed with saved poses.' :
+        'Resume queued. Refresh and check W1.1 before running the router. Keep the saved poses.');
     } catch (e) {
       if (isCurrent()) setBackgroundMessage(e instanceof Error ? e.message : 'Refresh to check the order.');
     } finally {
@@ -1514,6 +1515,9 @@ function OrderDetail() {
                 {order.errorType === 'w2b_stopped_pending' && <p className="mt-2 text-sm font-semibold">
                   Keep completed poses. Resume checks the original Bria request and only queues unfinished backgrounds if safe.
                 </p>}
+                {isWorkflowQueued && order.nextWorkflow === '2B' && order.retryCount === 1 && (
+                  <p className="mt-2 text-sm font-semibold">Refresh to check progress. If still queued, check W1.1 for an active run before running the router. Keep the saved poses.</p>
+                )}
                 {(assemblyFailed || canCheckAssembly) && <p className="mt-1 text-sm font-semibold">Assembly retry reuses the completed images.</p>}
               </div>
               {order.errorType === 'w2b_stopped_pending' && order.updatedAt && order.startedAt && (

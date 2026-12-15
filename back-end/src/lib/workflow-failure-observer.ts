@@ -1,7 +1,7 @@
 import { readN8NExecution } from './n8n-recovery-client';
 import { supabase } from './supabase-client';
 import { compareAndSetBookReview } from './book-review-invalidation';
-import { describeW2B, planW2BResume } from './w2b-recovery';
+import { describeW2B, planW2BResume, dispatchW2BResume } from './w2b-recovery';
 import { resolveWorkflowAlertsByDedupeKeys, upsertWorkflowAlert } from './workflow-alerts';
 import { claimTime, failureRecord, W2A_ORCHESTRATOR_ID } from './w2a-execution-failure';
 import { recordW2AExecutionFailure } from './w2a-failure-recovery';
@@ -15,6 +15,7 @@ const stages = new Map([
 
 type Row = Record<string, unknown>;
 const ports = {
+  dispatch: dispatchW2BResume,
   read: readN8NExecution, alert: upsertWorkflowAlert, update: compareAndSetBookReview,
   w2a: recordW2AExecutionFailure, reconcile: reconcileStoppedW3Claim,
   async order(id: number): Promise<Row | null> {
@@ -83,8 +84,15 @@ export async function observeWorkflowFailure(executionId: string, phase: 'report
         return plan;
       }
       if (!await io.update(row,plan.patch)) return {action:'stale'};
+      const claimed = await io.dispatch(row,executionId,io.order).catch(() => false);
+      if (!claimed) {
+        await io.alert({dedupeKey:'n8n:failure:'+executionId, alertType:'workflow_failure', stage,
+          severity:'critical', details:{executionId, stage},
+          summary:summary+' Resume queued. Check W1.1 for a claim before running the router. Keep saved poses.'});
+        return {action:'reconciled', claimed:false};
+      }
       await resolveWorkflowAlertsByDedupeKeys(['n8n:failure:'+executionId]).catch(() => console.warn('W2B recovery alert resolution deferred'));
-      return {action:'reconciled'};
+      return {action:'reconciled', claimed:true};
     }
     const check = describeW2B(result).poll && !row.retry_count && run.status === 'error';
     if (!row.error_type) {

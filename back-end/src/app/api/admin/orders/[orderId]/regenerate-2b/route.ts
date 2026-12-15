@@ -311,7 +311,7 @@ export async function PATCH(request: NextRequest, {params}: {params: Promise<{or
     const decision = await observeWorkflowFailure(executionId,'recover',undefined,{id:row.id,updatedAt:row.updated_at});
     if (decision.action !== 'reconciled') return conflict('reason' in decision && decision.reason ||
       'The stopped run could not be verified. Inspect Workflow details before retrying.');
-    return NextResponse.json({success:true});
+    return NextResponse.json({success:true, claimed:'claimed' in decision && decision.claimed === true});
   } catch {
     return conflict('Unable to confirm recovery. Refresh the order and check Workflow details.');
   }
