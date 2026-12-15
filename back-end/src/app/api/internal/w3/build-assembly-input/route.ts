@@ -21,6 +21,9 @@ export const dynamic = 'force-dynamic';
 
 type JsonRecord = Record<string, unknown>;
 type W3ReplayGuardOrderRow = {
+  product_info?: unknown;
+  character_specs?: unknown;
+  character_hash?: string | null;
   id?: number | null;
   orderId?: string | null;
   workflow_step?: string | null;
@@ -107,7 +110,7 @@ async function lookupReplayGuardOrderRow(
   orderId: string,
   body: JsonRecord,
 ): Promise<W3ReplayGuardOrderRow | null> {
-  const fields = 'id, orderId, workflow_step, execution_status, status, manifest_3_url, next_workflow, current_workflow, started_at, updated_at';
+  const fields = 'id, orderId, product_info, character_specs, character_hash, workflow_step, execution_status, status, manifest_3_url, next_workflow, current_workflow, started_at, updated_at';
   const orderRowId = pickBodyValue(body, 'orderDbId');
   if (orderRowId != null) {
     const { data, error } = await supabase.from('orders').select(fields)
@@ -121,6 +124,28 @@ async function lookupReplayGuardOrderRow(
     fields,
   );
   return lookup.row ?? null;
+}
+
+// An operator may explicitly select an intake name's first word for this
+// book. Never infer a correction from spaces or accept a webhook name.
+// Keep all artwork inputs and the original W0 document intact.
+function applyFirstNameCorrection(
+  payload: BuildW3AssemblyInputResult,
+  row: W3ReplayGuardOrderRow | null,
+  orderDbId: unknown,
+) {
+  if (!row || !isRecord(row.product_info) || !('_book_first_name_only' in row.product_info)) return;
+  const correction = row.product_info._book_first_name_only;
+  const intake = toTrimmedString(payload.characterSpecs.childName);
+  const first = intake?.split(/\s+/)[0];
+  if (!isRecord(correction) || correction.orderId !== payload.orderId ||
+      !row.id || row.id !== orderDbId || row.id !== correction.orderRowId || row.orderId !== payload.orderId ||
+      !payload.characterHash || payload.characterHash !== row.character_hash || correction.characterHash !== row.character_hash ||
+      payload.oneManifestSchema !== 'lhb.run-manifest@v3' || !first || first === intake ||
+      !isRecord(row.character_specs) || row.character_specs.childName !== first) {
+    throw new Error('W3 first-name correction does not match this book and intake');
+  }
+  payload.characterSpecs = { ...payload.characterSpecs, childName: first };
 }
 
 export async function buildW3AssemblyInputResponse(
@@ -156,6 +181,8 @@ export async function buildW3AssemblyInputResponse(
       const lookup = options.lookupOrderRow ?? lookupReplayGuardOrderRow;
       const orderRow = await lookup(payload.orderId, body);
       if (shouldSkipCompletedW3Replay(orderRow, forceReplay)) return false;
+
+      applyFirstNameCorrection(payload, orderRow, pickBodyValue(body, 'orderDbId'));
 
       // Router dispatches carry a physical order ID and the timestamp of its lease.
       if (rawClaim != null || pickBodyValue(body, 'orderDbId') != null) {

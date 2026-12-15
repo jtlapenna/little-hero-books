@@ -77,6 +77,34 @@ async function main() {
       assert.notEqual(result.workflowSkipped, true); assert.equal(attempts, 1); checks++;
     }
     assert.equal(physicalClaimReads, 2);
+
+    const original = { ...one, input: { ...one.input, characterSpecs: { childName:'Sample Family ', animalGuide:'owl' } } };
+    const assemble = () => buildW3AssemblyInputResponse({ body: {
+      orderId, rootOrderId:orderId, orderPrefix:prefix, orderDbId:row.id, claimedAt:row.started_at,
+      backendUrl:'https://admin.littleherolabs.com', _book_first_name_only:true,
+    } }, {
+      loadManifest:async key=>key.endsWith('/1-manifest.json') ? original : key.endsWith('/2b-manifest.json') ? two : null,
+      deferPoseScale:true,
+      instrumentAssemblyJob:async () => ({ workflowJobId:2, workflowJobIdempotencyKey:'name-test', workflowJobStatus:'running',
+        workflowAttemptId:2, workflowAttempt:1, workflowClaimed:true, workflowSkipped:false, workflowSkipReason:null }),
+    });
+    const correction = { orderRowId:1, orderId, characterHash };
+    Object.assign(row, { character_hash:characterHash, character_specs:{childName:'Sample',animalGuide:'cat'} });
+    const unchanged = await assemble();
+    assert.equal(String(unchanged.characterSpecs.childName).trim(), 'Sample Family');
+    row.product_info = { _book_first_name_only:correction };
+    const corrected = await assemble();
+    assert.deepEqual(corrected.characterSpecs, { ...unchanged.characterSpecs, childName:'Sample' });
+    assert.deepEqual(corrected.processedImages, unchanged.processedImages);
+    assert.equal(original.input.characterSpecs.childName, 'Sample Family ');
+    for (const change of [{orderRowId:2},{orderId:'another'},{characterHash:'different'}]) {
+      row.product_info = { _book_first_name_only:{...correction,...change} };
+      await assert.rejects(assemble(), /first-name correction/);
+    }
+    row.product_info = { _book_first_name_only:correction };
+    row.character_specs = { childName:'Another' };
+    await assert.rejects(assemble(), /first-name correction/);
+    checks += 8;
     console.log(JSON.stringify({ passed: true, checks, physicalClaimReads, actualW2Completion: true, actualW3Entry: true, externalRequests: 0 }));
   } finally { globalThis.fetch = previous; }
 }
