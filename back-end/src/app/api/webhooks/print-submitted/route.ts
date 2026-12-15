@@ -362,6 +362,11 @@ export async function handlePrintSubmitted(
       continue;
     }
 
+    // Routine confirmations are not a permitted proactive Buyer-Seller message.
+    if (order.platform !== 'd2c') {
+      results.push({ orderId, success: true, skipped: true, submitMode });
+      continue;
+    }
     let token = await dependencies.getActivePreviewToken(orderId);
     if (!token) token = await dependencies.getPreviewTokenForOrderLink(orderId);
     if (!token) {
@@ -372,31 +377,24 @@ export async function handlePrintSubmitted(
 
     const previewUrl = `${customerSiteUrl}/approve/${token.token}`;
     const childName = order.character_specs?.childName ?? order.character_specs?.child_name ?? undefined;
-    const platform = order.platform ?? 'amazon';
     const orderIdentifier = order.orderId ?? order.amazon_order_id ?? orderId;
 
-    if (platform === 'd2c') {
-      const email = order.customer_email?.trim();
-      if (!email) {
-        results.push({ orderId, success: false, error: 'D2C order missing customer_email' });
-        continue;
-      }
-      const r = await dependencies.sendD2CPrintSubmittedEmail({
-        to: email,
-        previewUrl,
-        childName,
-        orderId: orderIdentifier,
-      });
-      results.push(
-        r.success
-          ? { orderId: orderIdentifier, success: true, channel: 'email', messageId: r.messageId, submitMode }
-          : { orderId, success: false, error: r.error, submitMode },
-      );
+    const email = order.customer_email?.trim();
+    if (!email) {
+      results.push({ orderId, success: false, error: 'D2C order missing customer_email' });
       continue;
     }
-
-    // Routine order confirmations are not a permitted proactive Buyer-Seller message.
-    results.push({ orderId: orderIdentifier, success: true, skipped: true, submitMode });
+    const r = await dependencies.sendD2CPrintSubmittedEmail({
+      to: email,
+      previewUrl,
+      childName,
+      orderId: orderIdentifier,
+    });
+    results.push(
+      r.success
+        ? { orderId: orderIdentifier, success: true, channel: 'email', messageId: r.messageId, submitMode }
+        : { orderId, success: false, error: r.error, submitMode },
+    );
   }
 
   if (results.length === 1) {
