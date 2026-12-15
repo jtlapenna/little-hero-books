@@ -55,7 +55,8 @@ async function main() {
     for (const platform of ['d2c', 'amazon']) {
       calls.length = 0; rows = [lulu('child', platform)];
       assert.equal((await handlePrintSubmitted(payload(['child']), dependencies)).status, 200);
-      assert.deepEqual(calls, ['write', 'complete', 'token', platform === 'd2c' ? 'email-send' : 'amazon-send']);
+      assert.deepEqual(calls, platform === 'd2c' ? ['write', 'complete', 'token', 'email-send'] : ['write', 'complete'],
+        'A saved Lulu job completes on both channels. Only a website order needs the print email and link.');
     }
     calls.length = 0; rows = [{ ...lulu('child'), print_provider: null }];
     assert.equal((await handlePrintSubmitted(payload(['child'], 'sandbox'), dependencies)).status, 200);

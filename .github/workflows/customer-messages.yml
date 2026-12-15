@@ -1,0 +1,31 @@
+name: Customer messages
+on:
+  schedule:
+    - cron: '3,18,33,48 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: production-customer-messages
+  cancel-in-progress: false
+jobs:
+  messages:
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check previews and website notifications or deliver on schedule
+        env:
+          KEY: ${{ secrets.LHL_CUSTOMER_MESSAGES_KEY }}
+          MODE: ${{ github.event_name == 'schedule' && vars.LHL_CUSTOMER_MESSAGES_ACTIVE == 'true' && 'sync' || 'check' }}
+        run: |
+          set -eu
+          [[ "$KEY" =~ ^[a-f0-9]{64}$ ]]
+          status=$(curl --silent --show-error --max-time 95 --request POST \
+            -H "Authorization: Bearer $KEY" -H "X-Messages-Mode: $MODE" \
+            --output "$RUNNER_TEMP/result" --write-out '%{http_code}' \
+            https://admin.littleherolabs.com/api/cron/customer-messages)
+          echo "Customer messages $MODE returned HTTP $status"
+          jq '{checkOnly,amazonReady,website,reminders,errors}' "$RUNNER_TEMP/result"
+          [[ "$status" == 200 ]]
+          jq -e --arg mode "$MODE" '(.checkOnly == ($mode == "check")) and .errors == 0 and .amazonReady == true' "$RUNNER_TEMP/result"

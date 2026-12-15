@@ -6,8 +6,7 @@
  * Called by n8n W4 (Print Fulfillment) after Lulu has accepted the job (lulu_job_id set).
  * 1. Updates Supabase: execution_status = 'done', print_submitted_at = now (so the order
  *    no longer shows as "Not Picked Up" and we have a submitted timestamp).
- * 2. Sends the customer a "your book has been sent to print" message (Amazon Message Center
- *    or D2C email).
+ * 2. Sends the customer a "your book has been sent to print" message for website orders only.
  *
  * Auth: Bearer token (same as other workflow webhooks).
  * Body: { orderId: string } | { orderIds: string[] } (single order or sibling group).
@@ -23,7 +22,6 @@ import { completeW4PrintJobForOrder, completeW4SiblingJobForGroup } from '@/lib/
 import { getActivePreviewToken, getPreviewTokenForOrderLink } from '@/lib/preview-tokens';
 import {
   sendAmazonPrintSubmittedMessage,
-  getAmazonOrderIdForMessaging,
 } from '@/lib/notifications/amazon-message-center';
 import { sendD2CPrintSubmittedEmail } from '@/lib/notifications/d2c-email';
 import { anyOvernightTestOrder, OVERNIGHT_TEST_SKIP_REASON } from '@/lib/messaging/test-order-guard';
@@ -364,6 +362,11 @@ export async function handlePrintSubmitted(
       continue;
     }
 
+    // Routine confirmations are not a permitted proactive Buyer-Seller message.
+    if (order.platform !== 'd2c') {
+      results.push({ orderId, success: true, skipped: true, submitMode });
+      continue;
+    }
     let token = await dependencies.getActivePreviewToken(orderId);
     if (!token) token = await dependencies.getPreviewTokenForOrderLink(orderId);
     if (!token) {
@@ -374,47 +377,22 @@ export async function handlePrintSubmitted(
 
     const previewUrl = `${customerSiteUrl}/approve/${token.token}`;
     const childName = order.character_specs?.childName ?? order.character_specs?.child_name ?? undefined;
-    const platform = order.platform ?? 'amazon';
     const orderIdentifier = order.orderId ?? order.amazon_order_id ?? orderId;
 
-    if (platform === 'd2c') {
-      const email = order.customer_email?.trim();
-      if (!email) {
-        results.push({ orderId, success: false, error: 'D2C order missing customer_email' });
-        continue;
-      }
-      const r = await dependencies.sendD2CPrintSubmittedEmail({
-        to: email,
-        previewUrl,
-        childName,
-        orderId: orderIdentifier,
-      });
-      results.push(
-        r.success
-          ? { orderId: orderIdentifier, success: true, channel: 'email', messageId: r.messageId, submitMode }
-          : { orderId, success: false, error: r.error, submitMode },
-      );
+    const email = order.customer_email?.trim();
+    if (!email) {
+      results.push({ orderId, success: false, error: 'D2C order missing customer_email' });
       continue;
     }
-
-    const envValue = (process.env.AMAZON_PRINT_SUBMITTED_NOTIFICATIONS_ENABLED ?? '').trim().toLowerCase();
-    const isProduction = process.env.VERCEL_ENV === 'production' || process.env.NODE_ENV === 'production';
-    const enabled = envValue === 'true' || isProduction;
-    if (!enabled) {
-      results.push({ orderId: orderIdentifier, success: true, skipped: true, submitMode });
-      continue;
-    }
-
-    const amazonOrderId = getAmazonOrderIdForMessaging(order);
-    if (!amazonOrderId) {
-      results.push({ orderId, success: false, error: 'No amazon_order_id for messaging' });
-      continue;
-    }
-
-    const r = await dependencies.sendAmazonPrintSubmittedMessage({ amazonOrderId, previewUrl, childName });
+    const r = await dependencies.sendD2CPrintSubmittedEmail({
+      to: email,
+      previewUrl,
+      childName,
+      orderId: orderIdentifier,
+    });
     results.push(
       r.success
-        ? { orderId: orderIdentifier, success: true, channel: 'amazon_message', messageId: r.messageId, submitMode }
+        ? { orderId: orderIdentifier, success: true, channel: 'email', messageId: r.messageId, submitMode }
         : { orderId, success: false, error: r.error, submitMode },
     );
   }

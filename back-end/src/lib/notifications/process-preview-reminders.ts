@@ -1,9 +1,10 @@
+import { previewMutationReady } from '@/lib/customer-preview-access';
 import { customerRevisionsRemaining } from '@/lib/customer-corrections';
 /**
  * Process preview reminders: send reminder-day-1 or reminder-day-2 for orders in
  * "pending" approval (Amazon Message Center, or email for D2C).
  *
- * Designed to run from the router cron (no extra Vercel cron needed).
+ * Also runs independently of the order router on the customer messages schedule.
  * 24h and 48h send; from PREVIEW_AUTO_APPROVAL_HOURS (default 72) nothing is sent. Nothing approves
  * an order automatically, so no message may say that it has.
  */
@@ -29,6 +30,7 @@ export interface ProcessPreviewRemindersResult {
   debug: {
     ordersFound: number;
     amazonNotificationsEnabled: boolean;
+    verified: number;
     skippedReasons: Record<string, number>;
   };
 }
@@ -57,7 +59,7 @@ export interface PreviewReminderDependencies {
 
 export async function processPreviewReminders(
   supabase: SupabaseClient,
-  options?: { autoApprovalHours?: number },
+  options?: { autoApprovalHours?: number; scheduled?: boolean; checkOnly?: boolean },
   dependencies: Partial<PreviewReminderDependencies> = {}
 ): Promise<ProcessPreviewRemindersResult> {
   const getActivePreviewToken = dependencies.getActivePreviewToken ?? realGetActivePreviewToken;
@@ -84,7 +86,7 @@ export async function processPreviewReminders(
     skipped: 0,
     errors: [],
     debug: {
-      ordersFound: 0,
+      ordersFound: 0, verified: 0,
       amazonNotificationsEnabled,
       skippedReasons,
     },
@@ -92,13 +94,17 @@ export async function processPreviewReminders(
 
   console.log('[Preview Reminders] Config:', { amazonNotificationsEnabled, effectiveHours });
 
-  const { data: orders, error: fetchError } = await supabase
+  let pending = supabase
     .from('orders')
     // Purpose: only consider pending approvals, but still double-check before sending to avoid races.
     .select('id, orderId, amazon_order_id, product_info, platform, customer_email, customer_approval_status, customer_approval_approved_at, customer_approval_requested_at, preview_reminder_sent, character_specs, revision_count, execution_status')
     .eq('customer_approval_status', 'pending')
     .not('customer_approval_requested_at', 'is', null);
 
+  if (options?.scheduled) {
+    pending = pending.gte('customer_approval_requested_at', new Date(Date.now() - 72 * 3600_000).toISOString());
+  }
+  const { data: orders, error: fetchError } = await pending;
   if (fetchError) {
     result.errors.push(`Fetch pending orders: ${fetchError.message}`);
     return result;
@@ -147,6 +153,11 @@ export async function processPreviewReminders(
     const sent = row.preview_reminder_sent ?? null;
     const d2c = isD2C(row);
 
+    if (!Number.isFinite(hoursSince) || hoursSince < 0 || hoursSince >= effectiveHours) {
+      result.skipped += 1;
+      addSkipReason('review_window_ended');
+      continue;
+    }
     const token = await getActivePreviewToken(orderId);
     if (!token) {
       result.errors.push(`Order ${orderId}: no active preview token`);
@@ -195,11 +206,31 @@ export async function processPreviewReminders(
     const revisionsRemaining = customerRevisionsRemaining(row.revision_count ?? 0);
 
     try {
-      if (hoursSince >= effectiveHours) {
-        // The customer still has to approve; a person has to follow up from here.
-        result.skipped += 1;
-        addSkipReason('review_window_ended');
-        continue;
+      if (options?.scheduled) {
+        // A successful send must match this exact review link, order row, channel and recipient.
+        // Never revive an old preview, use a marketplace relay address or send to a test order.
+        const address = row.customer_email?.trim();
+        const validTarget = d2c
+          ? address && !/@(?:[^@.]+\.)*amazon\./i.test(address) && !amazonOrderId && current.purchase_date
+          : row.platform === 'amazon' && amazonOrderId && /^\d{3}-\d{7}-\d{7}$/.test(amazonOrderId);
+        if (!validTarget || !token.id || token.orderRowId !== row.id || current.book_specs?.testMode === true ||
+            !previewMutationReady(current) || current.customer_approval_required === false || current.shipped_at ||
+            ['cancelled','canceled','refunded'].includes(current.status) ||
+            !(Date.parse(token.expiresAt) > Date.now() + 30 * 60_000)) {
+          result.skipped++;
+          addSkipReason('ineligible_or_expiring');
+          continue;
+        }
+        const evidence = await supabase.from('notification_logs').select('id')
+          .eq('order_id', orderId).eq('preview_token_id', token.id)
+          .eq('notification_type', d2c ? 'email' : 'amazon_message')
+          .eq('recipient', d2c ? address! : 'amazon:' + amazonOrderId)
+          .eq('status', 'sent').limit(1);
+        if (evidence.error || !evidence.data?.length) {
+          result.errors.push('Review link has no matching successful send');
+          continue;
+        }
+        result.debug.verified++;
       }
 
       let kind: 'reminder-day-1' | 'reminder-day-2';
@@ -232,11 +263,25 @@ export async function processPreviewReminders(
         if (cancelled) {
           result.skipped += 1;
           addSkipReason('cancelled');
-          await markOrderCancelled(supabase, current);
+          if (!options?.checkOnly) await markOrderCancelled(supabase, current);
           continue;
         }
       }
 
+      if (options?.checkOnly) {
+        addSkipReason('check_only');
+        continue;
+      }
+      if (options?.scheduled) {
+        // Some provider failures are ambiguous. Never retry a failed attempt every 15 minutes.
+        const failures = await supabase.from('notification_logs').select('id')
+          .eq('order_id', orderId).eq('preview_token_id', token.id).eq('status', 'failed')
+          .gte('created_at', new Date(Date.now() - 24 * 3600_000).toISOString()).limit(1);
+        if (failures.error || failures.data?.length) {
+          result.errors.push('Recent failed delivery requires review');
+          continue;
+        }
+      }
       const slot = await reserveReminderSlot(supabase, {
         orderId,
         channel: d2c ? 'email' : 'amazon_message',
