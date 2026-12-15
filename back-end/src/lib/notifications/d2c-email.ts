@@ -139,10 +139,9 @@ async function sendViaResendHttp(params: {
   if (!res.ok) return { error: `Resend error (${res.status}): ${text.slice(0, 200)}` };
   try {
     const json = JSON.parse(text) as { id?: string };
-    return { id: json.id };
-  } catch {
-    return { id: undefined };
-  }
+    if (typeof json?.id === 'string' && json.id.trim()) return { id: json.id };
+  } catch { /* An unreadable receipt is not proof of acceptance. */ }
+  return { error: 'Resend did not return a message ID' };
 }
 
 export async function sendD2CImmutableEmail(params: {
@@ -233,7 +232,8 @@ export async function sendD2COrderConfirmationEmail(
 
   try {
     const from = getFromAddress();
-    const { id, error } = await sendViaResendHttp({ apiKey, from, to: params.to, subject, text, html });
+    const { id, error } = await sendViaResendHttp({ apiKey, from, to: params.to, subject, text, html,
+      idempotencyKey: params.orderId ? 'checkout/' + params.orderId.replace(/-item-\d+$/, '') : undefined });
     if (error) {
       if (params.orderId) {
         await logNotification({
@@ -350,7 +350,8 @@ export async function sendD2CSiblingOrderConfirmationEmail(
 
   try {
     const from = getFromAddress();
-    const { id, error } = await sendViaResendHttp({ apiKey, from, to: params.to, subject, text, html });
+    const { id, error } = await sendViaResendHttp({ apiKey, from, to: params.to, subject, text, html,
+      idempotencyKey: params.orderId ? 'checkout/' + params.orderId.replace(/-item-\d+$/, '') : undefined });
     if (error) {
       if (params.orderId) {
         await logNotification({

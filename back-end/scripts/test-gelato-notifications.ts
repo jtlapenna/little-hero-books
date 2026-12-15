@@ -20,7 +20,7 @@ async function main() {
   process.env.AMZ_APP_PROD_REFRESH_TOKEN = 'synthetic-refresh'; process.env.AMZ_SELLER_ID = 'synthetic-seller';
   process.env.AWS_ACCESS_KEY_ID = 'synthetic-access'; process.env.AWS_SECRET_ACCESS_KEY = 'synthetic-signing';
   const { gelatoNotificationRuntime } = await import('../src/lib/books/gelato-notification-runtime');
-  const { syncAmazonBook, trackingConfigured } = await import('../src/lib/books/amazon-tracking');
+  const { syncAmazonBook, syncWebsiteBook, trackingConfigured } = await import('../src/lib/books/amazon-tracking');
   const { POST } = await import('../src/app/api/cron/amazon-tracking/route');
   const { authorizeBackendBoundary } = await import('../src/lib/access-boundary');
   const url = 'https://admin.littleherolabs.com/api/cron/amazon-tracking';
@@ -31,6 +31,17 @@ async function main() {
   assert.equal((await authorizeBackendBoundary(request(process.env.CRON_SECRET)))?.status, 401);
   assert.equal(await authorizeBackendBoundary(request(process.env.LHL_AMAZON_TRACKING_KEY)), null);
   assert.equal((await POST(request(process.env.LHL_AMAZON_TRACKING_KEY))).status, 400);
+  const messages = await import('../src/app/api/cron/customer-messages/route');
+  const customerRequest = (key: string) => new Request(url.replace('amazon-tracking','customer-messages'), {
+    method:'POST', headers: {authorization:'Bearer ' + key} });
+  process.env.LHL_CUSTOMER_MESSAGES_KEY = 'c'.repeat(64);
+  for (const key of [process.env.CRON_SECRET, process.env.LHL_AMAZON_TRACKING_KEY]) {
+    assert.equal((await authorizeBackendBoundary(customerRequest(key)))?.status, 401);
+    assert.equal((await messages.POST(customerRequest(key))).status, 401);
+  }
+  assert.equal((await authorizeBackendBoundary(request(process.env.LHL_CUSTOMER_MESSAGES_KEY)))?.status, 401);
+  assert.equal(await authorizeBackendBoundary(customerRequest(process.env.LHL_CUSTOMER_MESSAGES_KEY)), null);
+  assert.equal((await messages.POST(customerRequest(process.env.LHL_CUSTOMER_MESSAGES_KEY))).status, 400);
   process.env.AMAZON_SANDBOX_MODE = 'true';
   assert.equal(trackingConfigured(), false);
   process.env.AMAZON_SANDBOX_MODE = 'false';
@@ -41,9 +52,9 @@ async function main() {
       const platform = scenario.startsWith('amazon') ? 'amazon' : 'd2c';
       const config = GelatoPrintConfigSchema.parse(configFile.formats[platform === 'amazon' ? 'amazon' : 'standard'].print);
       const identity = { submissionId: '11111111-1111-4111-8111-111111111111', claimToken: '22222222-2222-4222-8222-222222222222', executionId: 'execution-1', mode: 'siblings' as const };
-      const root = platform === 'amazon' ? '111-2222222-3333333' : 'group-1';
+      const root = platform === 'amazon' ? '111-2222222-3333333' : '33333333-3333-4333-8333-333333333333';
       const rows = [1, 2].map((id) => ({ id, orderId: `child-${id}`, print_provider: 'gelato', print_submission_id: identity.submissionId, print_claim_token: identity.claimToken,
-        platform, root_order_id: root, amazon_order_id: platform === 'amazon' ? root : null, shipping_tier: 'standard', quantity: id,
+        platform, purchase_date: '2026-10-10', customer_approval_approved_at: '2026-10-11', root_order_id: root, amazon_order_id: platform === 'amazon' ? root : null, shipping_tier: 'standard', quantity: id,
         customer_email: 'test@example.com', character_specs: { childName: `Child ${id}` }, product_info: { _order_item_id: `amazon-item-${id}`, quantity: id },
         shipping_address: { name: 'Test Parent', address: '1 Main St', city: 'Seattle', state: 'WA', zip: '98101', country: 'US' } }));
       const context = { submission: { id: identity.submissionId, provider: 'gelato', root_order_id: root, order_reference_id: 'lhb-gelato-1', claim_token: identity.claimToken,
@@ -207,6 +218,45 @@ async function main() {
         const synced = await syncAmazonBook(candidate, false, signal, deps);
         assert.equal(synced.delivered, 1); assert.equal(wireBodies.length, count + 1);
         assert.equal(wireBodies.at(-1), wireBodies[0]);
+      }
+      if (scenario === 'd2c') {
+        const candidate = { id: identity.submissionId, root_order_id: root };
+        const signal = new AbortController().signal;
+        for (const snapshot of [before, shipped]) {
+          await refreshGelatoSubmission(identity.submissionId, { store, get: async () => snapshot, loadOrder: dependencies.loadOrder });
+          const email = intents[0];
+          const count = wireBodies.length;
+          const deps = {
+            lifecycle: { store, get: async () => snapshot, loadOrder: dependencies.loadOrder },
+            delivery: { ...delivery, store: { transition: async (name: string) => name === 'claim_gelato_notification'
+              ? { claimed: true, attemptToken: identity.claimToken, payload: email.payload, idempotencyKey: 'web-key' }
+              : name === 'authorize_gelato_notification' ? { send: true } : {} } },
+            notices: async () => [
+              { id: '1', notification_type: 'amazon-shipped:example', delivery_state: 'pending' },
+              { id: '2', notification_type: email.type, delivery_state: 'delivered' },
+              { id: '3', notification_type: email.type, delivery_state: 'pending' },
+            ],
+          };
+          await assert.rejects(syncAmazonBook(candidate, false, signal, deps));
+          assert.equal((await syncWebsiteBook(candidate, true, signal, deps)).delivered, 0);
+          const recipient = rows[0].customer_email;
+          rows[0].customer_email = 'changed@example.test';
+          await assert.rejects(syncWebsiteBook(candidate, false, signal, deps));
+          rows[0].customer_email = recipient;
+          assert.equal(wireBodies.length, count);
+          assert.equal((await syncWebsiteBook(candidate, false, signal, deps)).delivered, 1);
+          assert.equal(wireBodies.length, count + 1);
+          const body = JSON.parse(wireBodies.at(-1)!);
+          assert.deepEqual(body.to,[recipient]);
+          if (snapshot === before) {
+            assert.match(body.text, /being printed/);
+            assert.doesNotMatch(body.text, /Tracking number/);
+          } else {
+            assert.ok(body.text.includes(trackingCode));
+            assert.ok(body.html.includes('Track your package'));
+            assert.ok(!body.html.includes('tracking.example.test'));
+          }
+        }
       }
       context.providerOrders[0].order_type = 'draft'; context.providerOrders[0].status = 'draft'; context.members.forEach((member) => { member.status = 'draft'; });
       await refreshGelatoSubmission(identity.submissionId, { store, get: async () => draft, loadOrder: dependencies.loadOrder });

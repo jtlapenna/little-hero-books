@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "8cac8a02ce3ffb3ee2fd89114b130390d03135f849b81c02607b1b3b349a4232",
+  "sourceSnapshotSha256": "9dd60e07aaa72d278d74ccf3480195312e5669b105379e9593a08eeb5abbf81f",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -868,7 +868,7 @@
     {
       "path": "back-end/scripts/test-gelato-notifications.ts",
       "kind": "source",
-      "sha256": "0f62933600986066538572981967a2d37bdd81849354f8b43376b74f29ba16ab"
+      "sha256": "bb754f99e14ca8f7236ca33a79c99d5b4ca52f3fa4bdf2233d47d50fdf1d522d"
     },
     {
       "path": "back-end/scripts/test-gelato-ordinary-release-store.ts",
@@ -963,7 +963,7 @@
     {
       "path": "back-end/scripts/test-message-safety-guard.ts",
       "kind": "source",
-      "sha256": "ef98bbe5ebb91d4227142c2514c9c9e60da69e7c90141ef75cf2263832d2e882"
+      "sha256": "06d6c29cd6ab3fc657bf9bd1537858062104570efd3a45cfea8ea3991da059c9"
     },
     {
       "path": "back-end/scripts/test-n8n-transport-worker.ts",
@@ -1483,7 +1483,7 @@
     {
       "path": "back-end/src/lib/access-boundary.ts",
       "kind": "source",
-      "sha256": "99114e8b48fadf621eb787654c3e64986765ca4321d06ac802bf07faefabde55"
+      "sha256": "aeffe87975ad79eb889cd0034990a5b0e70b2b43c4a2a3f06db90b577522e1d2"
     },
     {
       "path": "back-end/src/lib/admin-auth-policy.ts",

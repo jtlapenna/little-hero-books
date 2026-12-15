@@ -203,9 +203,9 @@ async function main() {
     const response = await handlePrintSubmitted({ orderId: 'GUARD-PS' }, deps);
     assert.equal(response.status, 200); assert.deepEqual(completions, ['persist'], 'completion state is still recorded');
     if (isMarked) { assert.deepEqual(sends, []); assert.equal((response.body as Row).skipped, true); assert.equal((response.body as Row).skipReason, 'overnight_test_order'); }
-    else assert.deepEqual(sends, [platform]);
+    else assert.deepEqual(sends, platform === 'amazon' ? [] : [platform]);
   }
-  ok('print-submitted: marked -> completion recorded, 0 sends, skipped reason; unmarked -> one send');
+  ok('print-submitted: marked -> completion recorded, 0 sends, skipped reason; unmarked -> website only');
 
   // 4. Lowest-level senders (Resend and Amazon transports counted at fetch).
   const d2c = await import('../src/lib/notifications/d2c-email');
@@ -362,6 +362,40 @@ async function main() {
     isCancelledInAmazon: async () => { if (amazonSays === 'unknown') throw new Error('synthetic outage'); return amazonSays === 'cancelled'; },
   });
   const start = (rows: Row[], log: Row[] = []) => { reset(); sends = []; delivered = true; tables.orders = rows; tables.notification_logs = log; };
+
+  // The independent schedule only contacts a buyer about the exact review they received.
+  for (const channel of ['amazon','d2c']) {
+    const web = channel === 'd2c';
+    const eligible = pending({ platform: channel, purchase_date: hoursAgo(50), amazon_order_id: web ? null : AMAZON_ID,
+      workflow_step: 'customer_approval', execution_status: 'done', review_stages: {postPdf:{status:'approved'}}, manifest_3_url:'manifest' });
+    const receipt = { ...message(25), preview_token_id: 'current', notification_type: web ? 'email' : 'amazon_message',
+      recipient: web ? eligible.customer_email : 'amazon:' + AMAZON_ID };
+    const check = (checkOnly: boolean, cancelled = false) => processPreviewReminders(supabase, { scheduled: true, checkOnly }, {
+      getActivePreviewToken: async orderId => ({ id: 'current', orderId, orderRowId: 1, token: 'synthetic-token', expiresAt: '2999-01-01T00:00:00Z' }),
+      sendAmazonPreviewMessage: async () => { sends.push('amazon'); return { success: true, messageId: 'm' }; },
+      sendD2CPreviewEmail: async () => { sends.push('d2c'); return { success: true, messageId: 'm' }; },
+      isCancelledInAmazon: async () => cancelled,
+    });
+    start([eligible], [{...receipt, preview_token_id: 'old'}]);
+    assert.equal((await check(false)).errors.length, 1);
+    assert.deepEqual(sends, []);
+    start([{...eligible, customer_approval_requested_at:hoursAgo(74)}], [receipt]);
+    await check(false);
+    assert.deepEqual(sends, []);
+    start([eligible], [receipt, {...receipt, id:'refused', created_at:hoursAgo(1), status:'failed'}]);
+    assert.equal((await check(false)).errors.length, 1);
+    assert.deepEqual(sends, []);
+    start([eligible], [receipt]);
+    const before = JSON.stringify(tables);
+    assert.equal((await check(true)).debug.verified, 1);
+    await check(true, true);
+    assert.equal(JSON.stringify(tables), before);
+    assert.deepEqual(sends, []);
+    assert.equal((await check(false)).sent, 1);
+    await check(false);
+    assert.deepEqual(sends, [channel]);
+  }
+  ok('schedule checks without writes and sends exactly once for a matching live approval request');
 
   start([pending()], [message(2)]);
   assert.equal((await run()).debug.skippedReasons.messaged_in_last_day, 1);

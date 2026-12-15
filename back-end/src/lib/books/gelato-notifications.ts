@@ -29,9 +29,18 @@ function emailBody(row: Record<string, unknown>, kind: 'printing' | 'shipped', f
   const child = text(object(row.character_specs).childName) || 'Your child';
   const subject = `${child}'s book is ${kind === 'printing' ? 'printing' : 'on its way'} | Little Hero Labs`;
   const message = kind === 'printing' ? `${child}'s personalized book is being printed.` : `${child}'s personalized book is with the carrier.`;
+  // Construct the carrier URL locally. Provider-supplied links never enter customer email.
+  const carriers: Record<string, string> = {
+    USPS: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=',
+    UPS: 'https://www.ups.com/track?tracknum=',
+    FedEx: 'https://www.fedex.com/fedextrack/?trknbr=',
+    DHL: 'https://www.dhl.com/global-en/home/tracking.html?tracking-id=',
+  };
+  const url = tracking && Object.hasOwn(carriers, tracking.carrier)
+    ? carriers[tracking.carrier] + encodeURIComponent(tracking.trackingNumber) : '';
   const trackingText = tracking ? `\n\nCarrier: ${tracking.carrier}\nTracking number: ${tracking.trackingNumber}` : '';
-  return Email.parse({ from, to: text(row.customer_email), subject, text: message + trackingText,
-    html: buildEmailHtml({ heading: escape(subject.split(' | ')[0]), body: buildParagraph(escape(message)) + (tracking ? buildParagraph(escape(trackingText).replace(/\n/g, '<br>')) : '') }) });
+  return Email.parse({ from, to: text(row.customer_email), subject, text: message + trackingText + (url ? '\n\nTrack your package: ' + url : ''),
+    html: buildEmailHtml({ ctaButton: url ? { text: 'Track your package', url } : undefined, heading: escape(subject.split(' | ')[0]), body: buildParagraph(escape(message)) + (tracking ? buildParagraph(escape(trackingText).replace(/\n/g, '<br>')) : '') }) });
 }
 export function buildGelatoNotificationIntents(context: GelatoSubmissionContext, results: ReturnType<typeof buildGelatoLifecycleResults>, rows: Record<string, unknown>[], from: string) {
   // Suppress the complete cohort, including mixed parcels. The SQL delivery gate
@@ -60,7 +69,7 @@ export function buildGelatoNotificationIntents(context: GelatoSubmissionContext,
       try { intents.push({ childOrderId: member.child_order_id, type: 'd2c-printing', payload: { kind: 'd2c-printing', ...common, email: emailBody(row, 'printing', from) } }); } catch { holds.push({ childOrderId: member.child_order_id, reason: 'customer_contact_requires_review' }); }
     }
     if (!['shipped', 'in_transit'].includes(item.status ?? '') && !(amazon && item.status === 'delivered')) continue;
-    if (amazon && !(item.tracking?.length)) { holds.push({ childOrderId: member.child_order_id, reason: 'package_notification_requires_review' }); continue; }
+    if (!(item.tracking?.length)) { holds.push({ childOrderId: member.child_order_id, reason: 'package_notification_requires_review' }); continue; }
     for (const parcel of item.tracking ?? []) {
       const key = `${parcel.providerOrderId}:${parcel.packageId}`;
       let shipDate = result.snapshot.updatedAt;
