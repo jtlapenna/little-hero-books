@@ -37,7 +37,7 @@ async function main() {
   assert.equal(trackingConfigured(), true);
   const originalFetch = globalThis.fetch;
   try {
-    for (const scenario of ['amazon', 'amazon-root', 'amazon-duplicate', 'd2c'] as const) {
+    for (const scenario of ['amazon', 'amazon-ups', 'amazon-root', 'amazon-duplicate', 'd2c'] as const) {
       const platform = scenario.startsWith('amazon') ? 'amazon' : 'd2c';
       const config = GelatoPrintConfigSchema.parse(configFile.formats[platform === 'amazon' ? 'amazon' : 'standard'].print);
       const identity = { submissionId: '11111111-1111-4111-8111-111111111111', claimToken: '22222222-2222-4222-8222-222222222222', executionId: 'execution-1', mode: 'siblings' as const };
@@ -67,7 +67,7 @@ async function main() {
           products: request.products, shipmentMethods: [{ shipmentMethodUid: 'usps_ground_advantage', type: 'normal' }] }] }) };
       await quoteGelatoSubmission(identity, dependencies);
       context.submission.request_snapshot = context.submission.quote_snapshot;
-      const saved = context.submission.request_snapshot as { request: { items: unknown[]; shippingAddress: unknown } };
+      const saved = context.submission.request_snapshot as { request: { items: unknown[]; shippingAddress: unknown; shipmentMethodUid: string } };
       const before = GelatoProviderOrderSchema.parse({ id: 'provider-1', orderReferenceId: 'lhb-gelato-1', customerReferenceId: root, orderType: 'order', currency: 'USD',
         fulfillmentStatus: 'in_production', updatedAt: '2026-10-11T12:00:00Z', shippingAddress: saved.request.shippingAddress,
         items: saved.request.items.map((item, index) => ({ ...(item as object), id: `provider-item-${index + 1}`, fulfillmentStatus: 'in_production' })) });
@@ -86,8 +86,16 @@ async function main() {
         assert.equal(labelRefresh.needsAttention, false);
         assert.equal(intents.length, 0, 'A label on an in-production order must not confirm Amazon shipment');
       }
+      const ups = scenario === 'amazon-ups';
+      const method = ups ? 'ups_2_day' : 'usps_ground_advantage';
+      const trackingCode = ups ? '1Z1234567890123456' : 'tracking-1';
       const shipped = GelatoProviderOrderSchema.parse({ ...before, fulfillmentStatus: 'shipped', updatedAt: '2026-10-11T13:00:00Z', items: before.items.map((item) => ({ ...item, fulfillmentStatus: 'shipped' })),
-        shipment: { shipmentMethodUid: 'usps_ground_advantage', shipmentMethodName: 'USPS Ground Advantage', packages: [{ id: 'parcel-1', orderItemIds: before.items.map((item) => item.id), trackingCode: 'tracking-1', trackingUrl: 'https://tracking.example.test/1' }] } });
+        shipment: { shipmentMethodUid: method, shipmentMethodName: ups ? 'UPS 2 Day' : 'USPS Ground Advantage', packages: [{ id: 'parcel-1', orderItemIds: before.items.map((item) => item.id), trackingCode, trackingUrl: ups ? 'https://www.ups.com/track?tracknum=' + trackingCode : 'https://tracking.example.test/1' }] } });
+      if (ups) {
+        const printed = { ...shipped, fulfillmentStatus:'printed', items:shipped.items.map(i=>({...i,fulfillmentStatus:'printed'})) };
+        await refreshGelatoSubmission(identity.submissionId, { store, get: async () => printed, loadOrder: dependencies.loadOrder });
+        assert.equal(intents.length, 0, 'Printing and a tracking number alone do not establish shipment');
+      }
       const delivered = GelatoProviderOrderSchema.parse({ ...shipped, fulfillmentStatus: 'delivered', updatedAt: '2026-10-11T14:00:00Z', items: shipped.items.map((item) => ({ ...item, fulfillmentStatus: 'delivered' })) });
       await refreshGelatoSubmission(identity.submissionId, { store, get: async () => delivered, loadOrder: dependencies.loadOrder });
       assert.equal(intents.length, 0, 'delivered-first cannot invent a shipment date or send a stale D2C shipment email');
@@ -154,7 +162,12 @@ async function main() {
         }
         if (url.hostname === 'api.amazon.com') return new Response(JSON.stringify({ access_token: 'synthetic-token', expires_in: 3600 }), { status: 200 });
         assert.ok(['api.resend.com', 'sellingpartnerapi-na.amazon.com'].includes(url.hostname), 'only synthetic delivery hosts allowed');
+        if (platform === 'amazon') {
+          assert.equal(url.pathname, '/orders/v0/orders/' + root + '/shipmentConfirmation');
+          assert.equal(init?.method,'POST');
+        }
         wireBodies.push(String(init?.body)); keys.push(new Headers(init?.headers).get('Idempotency-Key') ?? 'amazon-package-reference');
+        if (ups && wireBodies.length > 1) return new Response(null, {status:204});
         return new Response(JSON.stringify(wireBodies.length === 1 ? { errors: [{ message: 'synthetic ambiguity' }] } : { id: 'synthetic-message' }), { status: wireBodies.length === 1 ? 500 : 200 });
       };
       const runtime = gelatoNotificationRuntime();
@@ -165,10 +178,13 @@ async function main() {
       assert.equal(wireBodies[0], wireBodies[1], 'retry wire payload must stay exact');
       if (platform === 'amazon') {
         const body = JSON.parse(wireBodies[0]); assert.equal(body.packageDetail.packageReferenceId, '1000000000');
+        assert.equal(body.packageDetail.carrierCode, ups ? 'UPS' : 'USPS');
+        assert.equal(body.packageDetail.trackingNumber, trackingCode);
+        assert.equal(body.packageDetail.shipDate, shipped.updatedAt);
         assert.deepEqual(body.packageDetail.orderItems.map((item: { quantity: number }) => item.quantity), [1, 2]);
       } else assert.deepEqual(keys, ['gelato-stable-key', 'gelato-stable-key']);
-      const draft = { ...shipped, orderType: 'draft' as const, fulfillmentStatus: 'draft', updatedAt: '2026-10-11T14:00:00Z', items: shipped.items.map((item) => ({ ...item, fulfillmentStatus: 'draft' })) };
-      if (scenario === 'amazon') {
+      const draft = { ...shipped, shipment: {shipmentMethodUid:saved.request.shipmentMethodUid, packages:[]}, orderType: 'draft' as const, fulfillmentStatus: 'draft', updatedAt: '2026-10-11T14:00:00Z', items: shipped.items.map((item) => ({ ...item, fulfillmentStatus: 'draft' })) };
+      if (scenario === 'amazon' || ups) {
         const candidate = { id: identity.submissionId, root_order_id: root };
         const signal = new AbortController().signal;
         const deps = {
