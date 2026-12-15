@@ -26,7 +26,7 @@ function getUnprintedStatusMessage(order: Record<string, unknown>) {
   if (isCancelledOrder(order)) return { short: 'Canceled', long: 'Your order has been canceled.', icon: '❌', color: 'gray' };
   const atPrinter = [order.lulu_status, order.luluStatus, order.gelato_status, order.gelato_order_type, order.gelato_action_reason].some(Boolean);
   const approval = order.customer_approval_status || order.customerApprovalStatus;
-  if (atPrinter || approval === 'approved' || PRINT_PATH_STATUSES.has(String(order.status))) return null;
+  if (atPrinter || approval === 'approved' || approval === 'admin_override' || PRINT_PATH_STATUSES.has(String(order.status))) return null;
   if (approval === 'revision_requested') {
     return { short: 'Correction Requested', long: 'We have your correction request. We only print after you approve the updated book.', icon: '✏️', color: 'blue' };
   }

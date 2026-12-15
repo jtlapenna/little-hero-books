@@ -55,6 +55,12 @@ async function main() {
   }, { includeStatus: false });
   assert.notEqual(getDisplayStatusForOrder(inProductionWithoutGelatoState).workflowStatus, 'printing');
 
+  const waived = { ...inProductionWithoutGelatoState, customerApprovalStatus: 'admin_override',
+    customerApprovalRequestedAt: '2026-12-12T12:00:00Z', nextWorkflow: '4', status: 'queued_for_processing' };
+  assert.equal(getDisplayStatusForOrder(waived).workflowStatus, 'preparing_print');
+  assert.equal(getDisplayStatusForOrder({ ...waived, gelatoStatus: 'shipped', gelatoOrderType: 'order' }).workflowStatus, 'shipped');
+  assert.equal(shouldExcludeFromPrintPhaseAttention({next_workflow:'4',customer_approval_status:'admin_override'}),true);
+
   const returnedWithStaleCompletion = {
     print_provider: 'gelato',
     gelato_order_type: 'order',

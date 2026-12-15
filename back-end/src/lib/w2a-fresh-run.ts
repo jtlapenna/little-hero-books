@@ -18,6 +18,7 @@ export function runMayBeLive(order: Row, now = Date.now()): boolean {
 
 /** Why this book's art is final, or null when it may be redrawn. */
 export function finishedBookIssue(order: Row): string | null {
+  if (order.customer_approval_status === 'admin_override') return 'An admin authorized printing for this book';
   if (order.customer_approval_status === 'approved') return 'The customer already approved this book';
   return printStarted(order) ? 'This book was already sent to print' : null;
 }

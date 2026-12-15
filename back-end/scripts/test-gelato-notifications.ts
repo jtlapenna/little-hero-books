@@ -239,6 +239,11 @@ async function main() {
           };
           await assert.rejects(syncAmazonBook(candidate, false, signal, deps));
           assert.equal((await syncWebsiteBook(candidate, true, signal, deps)).delivered, 0);
+          if (snapshot === shipped) {
+            Object.assign(rows[0], {customer_approval_approved_at: null, customer_approval_status:'pending', customer_approval_required:true});
+            await assert.rejects(syncWebsiteBook(candidate, false, signal, deps));
+            Object.assign(rows[0], {customer_approval_status:'admin_override', customer_approval_required:false});
+          }
           const recipient = rows[0].customer_email;
           rows[0].customer_email = 'changed@example.test';
           await assert.rejects(syncWebsiteBook(candidate, false, signal, deps));

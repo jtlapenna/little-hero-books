@@ -177,8 +177,9 @@ async function main() {
     caseId = 'standalone-admin-approval-policy'; rows = ready(readWebsiteProducer('canonical-frontend-single')); writes = 0; changedIds.clear(); allowQueue = true;
     rows[0].print_provider = 'gelato'; rows[0].customer_approval_required = true; rows[0].customer_approval_status = 'pending';
     const singleton = await invokePrint(String(rows[0].orderId), [rows[0].orderId]);
-    assert.equal(singleton.status, 200, JSON.stringify(await singleton.clone().json()));
-    assert.equal(rows[0].customer_approval_status, 'approved');
+    assert.equal(singleton.status, 409, 'Machine credentials cannot waive a pending customer decision');
+    assert.equal(writes, 0);
+    assert.equal(rows[0].customer_approval_status, 'pending');
     allowQueue = false; writes = 0; archived = [];
     for (const source of [producerRows, readWebsiteProducer('canonical-frontend-single'), readWebsiteProducer('canonical-frontend-siblings')]) {
       for (const entry of source.map(row => String(row.orderId))) {
@@ -270,7 +271,7 @@ async function main() {
         assert.equal(queuePatches.length,1);assert.equal(JSON.parse(String(queuePatches[0].body)).status,'queued_for_processing');
         for(const row of rows){const original=source.find(item=>item.id===row.id)!;
           assert.equal(row.next_workflow,'4',caseId);assert.equal(row.execution_status,'ready_for_processing',caseId);
-          assert.equal(row.started_at,null,caseId);assert.equal(row.current_workflow,null,caseId);assert.equal(row.customer_approval_status,'approved',caseId);
+          assert.equal(row.started_at,null,caseId);assert.equal(row.current_workflow,null,caseId);assert.equal(row.customer_approval_status,original.customer_approval_status,caseId);
           assert.equal(row.status,'pending_assembly_review',caseId+' canonical recalculated status retains the synthetic completed assembly step');
           for(const key of preserveKeys)assert.deepEqual(row[key],original[key],caseId+':'+key);}
         allowQueue=false;

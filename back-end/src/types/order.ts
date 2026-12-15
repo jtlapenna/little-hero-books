@@ -107,6 +107,8 @@ export interface Order {
     postPdf: ReviewStage;
   };
   customerApprovalStatus?: string;
+  printOverrideVersion?: string;
+  printOverride?: { actor: string; decidedAt: string };
   customerApprovalRequestedAt?: string;
   customerApprovalApprovedAt?: string;
   revisionCount?: number;

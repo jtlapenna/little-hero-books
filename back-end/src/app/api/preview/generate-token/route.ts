@@ -33,6 +33,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (order.customer_approval_status === 'admin_override') {
+      return NextResponse.json({ error: 'This proof is closed for printing.' }, { status: 409 });
+    }
+
     // Generate token
     const bookId = order.orderId ?? order.order_id;
     if (!bookId || (bookId !== orderId && String(order.id) !== String(orderId))) {
@@ -41,11 +45,13 @@ export async function POST(request: NextRequest) {
     const token = await generatePreviewToken(bookId, order.id);
 
     // Update order status to indicate preview is ready
-    const { data, error } = await supabase.from('orders').update({
+    let update = supabase.from('orders').update({
       customer_approval_status: 'pending',
       ...restartedReminderClock(new Date().toISOString()),
       updated_at: new Date().toISOString(),
-    }).eq('id', order.id).select('id').maybeSingle();
+    }).eq('id', order.id);
+    if (order.updated_at) update = update.eq('updated_at', order.updated_at);
+    const { data, error } = await update.select('id').maybeSingle();
     if (error || !data) return NextResponse.json({ error: 'Book changed. Refresh the order.' }, { status: 409 });
 
     // Generate preview URL for customer-facing site

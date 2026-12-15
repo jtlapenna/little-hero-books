@@ -249,7 +249,7 @@ export async function POST(request: NextRequest) {
     const access = await authorizePreviewOrder(payload.token, payload.orderId, true);
     if (!access.ok) return access.response;
     const canonicalOrderId = access.orderId;
-    if (['approved', 'revision_requested'].includes(String(access.row.customer_approval_status ?? ''))) {
+    if (['approved', 'admin_override', 'revision_requested'].includes(String(access.row.customer_approval_status ?? ''))) {
       return NextResponse.json({ success: false, error: 'Preview action unavailable' }, { status: 409, headers: corsHeaders });
     }
 

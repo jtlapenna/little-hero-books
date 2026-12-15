@@ -63,7 +63,8 @@ async function syncSubmission(candidate: Candidate, channel: 'amazon' | 'd2c', c
     } else if (row.platform !== 'd2c' || row.root_order_id !== root || row.amazon_order_id != null ||
         target.amazonOrderId != null || !target.customerEmail || target.customerEmail !== row.customer_email ||
         /@(?:[^@.]+\.)*amazon\./i.test(target.customerEmail) || !row.purchase_date || isCancelledOrder(row) ||
-        !row.customer_approval_approved_at || ['cancelled','canceled','refunded'].includes(String(row.status))) {
+        (!row.customer_approval_approved_at && !(row.customer_approval_status === 'admin_override' && row.customer_approval_required === false)) ||
+        ['cancelled','canceled','refunded'].includes(String(row.status))) {
       throw Error('Unverified website order');
     }
     orders.set(member.child_order_key, row);

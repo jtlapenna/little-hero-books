@@ -19,7 +19,7 @@ import { PostPdfStage } from '@/components/stages/post-pdf-stage';
 import { GelatoStage } from '@/components/stages/gelato-stage';
 import { LuluStage } from '@/components/stages/lulu-stage';
 import { getStageFlaggedCount, getOrderFlagSummary } from '@/lib/review-state';
-import { DisplayStatus, ReviewStageStatus, OrderStatus } from '@/constants/statuses';
+import { ADMIN_OVERRIDE_LABEL, DisplayStatus, ReviewStageStatus, OrderStatus } from '@/constants/statuses';
 import { useState as useStateReact, useEffect as useEffectReact } from 'react';
 import { AlertCircle, ArrowLeft, User, Calendar, Package, Flag, RotateCcw, Loader2, Printer, Workflow } from 'lucide-react';
 import { getDisplayStatusForOrder, getStageBadgeStatus } from '@/lib/status-display';
@@ -483,14 +483,19 @@ function OrderDetail() {
       }
       const siblingCount = members.length;
       const groupedSiblingPrint = !isDelivered && siblingCount > 1;
+      const override = !order.isWorkflowTest && order.customerApprovalStatus === 'pending';
+      if (override && (groupedSiblingPrint || source !== 'manual-admin' || !order.printOverrideVersion)) {
+        throw new Error('Review the current proof in Print Status. A group requires approval for each book.');
+      }
       const confirmed = order.isWorkflowTest || window.confirm(
+        (override ? ADMIN_OVERRIDE_LABEL + '\n\nThe buyer has not approved this proof. This will record your decision, close the proof to changes and stop approval reminders.\n\n' : '') + (
         order.printProvider === 'gelato'
           ? groupedSiblingPrint
             ? `Create held Gelato drafts for all ${siblingCount} books? Printing will not start.`
             : 'Create a held Gelato draft for review? Printing will not start.'
           : groupedSiblingPrint
             ? `Send all ${siblingCount} books to print now? This will queue the full group together and further changes may not be possible.`
-            : 'Send this order to print now? This will start production and further changes may not be possible.'
+            : 'Send this order to print now? This will start production and further changes may not be possible.')
       );
       if (!confirmed) throw new DOMException('Print request canceled.', 'AbortError');
 
@@ -507,7 +512,8 @@ function OrderDetail() {
         const response = await fetch(`/api/orders/${actionOrderId}/print`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source, ...(reprint || {}), expected_order_ids: expectedOrderIds }),
+          body: JSON.stringify({ source, ...(reprint || {}), expected_order_ids: expectedOrderIds,
+            ...(override ? { override_version: order.printOverrideVersion } : {}) }),
         });
         responseReceived = true;
         const result = await response.json().catch(() => null);
@@ -1707,9 +1713,18 @@ function OrderDetail() {
                     />
               )}
 
+              {activeStage === ('lulu' as unknown as ReviewStage) && order.customerApprovalStatus === 'admin_override' && (
+                <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                  <strong>{ADMIN_OVERRIDE_LABEL}</strong>
+                  {order.printOverride && <p className="mt-1 break-words">{order.printOverride.actor} · {formatDate(order.printOverride.decidedAt)}</p>}
+                  <p className="mt-1">The customer did not approve this proof. Approval reminders have stopped.</p>
+                </div>
+              )}
               {activeStage === ('lulu' as unknown as ReviewStage) && !(order.printProvider === 'gelato' && (order.printSubmissionId || order.gelatoOrderId)) && (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-50 p-4">
-                  <div><h2 className="font-semibold">Print actions</h2><p className="text-sm text-gray-600">Review eligibility and confirm any submission before sending.</p></div>
+                  <div><h2 className="font-semibold">Print actions</h2><p className="text-sm text-gray-600">{order.customerApprovalStatus === 'pending' && !order.isWorkflowTest
+                ? 'The customer has not responded. Confirming will record an admin override and close the proof.'
+                : 'Review eligibility and confirm any submission before sending.'}</p></div>
               <button
                 type="button"
                 onClick={handleManualSendToPrint}

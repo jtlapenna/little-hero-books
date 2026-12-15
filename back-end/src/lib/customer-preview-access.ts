@@ -112,6 +112,7 @@ export async function findExactPreviewGroup(identifier: string): Promise<Preview
 
 /** Canonical row state required before a customer can approve or request a revision. */
 export function previewMutationReady(row: Record<string, unknown>): boolean {
+  if (row.customer_approval_status === 'admin_override') return false;
   const stages = row.review_stages as Record<string, { status?: unknown }> | null;
   const reviewed = String(stages?.postPdf?.status ?? stages?.post_pdf?.status ?? '').toLowerCase() === 'approved';
   return typeof row.manifest_3_url === 'string' && Boolean(row.manifest_3_url.trim()) &&

@@ -404,7 +404,7 @@ const apiBase =
 
       const data = await response.json();
       previewApprovalAllowed = data.canApprove === true && Boolean(data.order) &&
-        getCustomerApprovalStatus(data.order) !== 'approved';
+        !['approved', 'admin_override'].includes(getCustomerApprovalStatus(data.order));
 
       // Customer details are returned only for authorized, unexpired reads.
       if (data.readValid === true && data.order) {
@@ -419,7 +419,7 @@ const apiBase =
         }
         // On desktop, showPreview() is called in loadPagesAndDisplay after spreads are loaded
         
-        if (getCustomerApprovalStatus(orderData) === 'approved') {
+        if (['approved', 'admin_override'].includes(getCustomerApprovalStatus(orderData))) {
           showApprovedState(orderData);
         } else if (data.used) {
           showReadOnlyPreview(getCustomerApprovalStatus(orderData) === 'revision_requested'
@@ -1110,6 +1110,12 @@ const apiBase =
       curtainHero.style.display = 'none';
     }
     
+    if (getCustomerApprovalStatus(orderDataFromResponse || orderData) === 'admin_override') {
+      const title = document.getElementById('status-title');
+      const message = document.getElementById('status-message');
+      if (title) title.textContent = 'Order status';
+      if (message) message.textContent = 'The review period has closed. You can still view your book here.';
+    }
     // Show success message
     showSuccessMessage();
     
@@ -1370,7 +1376,7 @@ const apiBase =
     return {
       iconType: 'success',
       title: 'Success! Magic is on the way!',
-      message: 'Your book has been approved and is now being prepared for printing. Our team is processing your order and will begin printing soon. We\'ll update this page with tracking information once your book ships.'
+      message: 'Your book is being prepared for printing. We\'ll update this page with tracking information once your book ships.'
     };
   }
 

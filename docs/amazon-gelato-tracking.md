@@ -27,3 +27,11 @@ The **Customer messages** workflow runs separately every 15 minutes. Manual disp
 - Website purchases get a checkout receipt from the Stripe handler. Website Gelato submissions from December 15, 2026 at 10:40 a.m. Pacific use the stored buyer email after approval. Actual production or printed status triggers the printing email. Shipment or transit with a matched package triggers carrier and tracking details. A draft or label alone never triggers shipping. Inspect the submission notification ledger for receipts, holds and ambiguous outcomes before trying again.
 - The initial preview still comes from page review. Both channels get reminders after 24 and 48 hours while an approval is required, with a 24-hour contact limit and a 72-hour review window. The schedule requires evidence of delivery for the same active link, book and recipient. It leaves expiring links alone in the final 30 minutes. If a link expires, check the order and latest contact before sending a new preview from page review. A new preview restarts the review window.
 - A failed workflow reports aggregate counts only. For reminder errors inspect the current token and notification logs. Check the provider before resending a failed message. No eligible website submissions means the check verifies configuration and queue access only. An accepted message ID does not prove inbox delivery.
+
+## Unanswered proofs
+
+Print Status asks for explicit confirmation before overriding an unanswered single-book proof. Check the current pages, order, buyer correspondence and deadline first. A revision request needs resolution. Elapsed time alone never authorizes printing.
+
+**Admin override — no customer response** records the admin and decision time in the audit log, waives the current approval requirement and queues W4. The proof stays read-only until expiry. The customer approval timestamp stays empty. A change that invalidates the book review requires a new decision. A held Gelato draft still requires a separate payment and release.
+
+Apply the admin print override database migration before deploying the backend. The print action requires a version matching the current order, a successful send for the latest proof, and an authenticated human admin. Ordinary requests preserve the existing decision.

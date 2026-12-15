@@ -374,7 +374,7 @@ export async function GET(request: NextRequest) {
       const status = o?.lulu_status;
       const hasLulu = (jobId != null && jobId !== '') || (status != null && status !== '');
       const inPrintStep = o?.workflow_step === 'print_fulfillment';
-      const approvedAndNextIsW4 = o?.next_workflow === '4' && o?.customer_approval_status === 'approved';
+      const approvedAndNextIsW4 = o?.next_workflow === '4' && ['approved','admin_override'].includes(String(o.customer_approval_status));
       return hasLulu || inPrintStep || approvedAndNextIsW4;
     };
     (notPickedUpDataDeduped || []).forEach((order: any) => {

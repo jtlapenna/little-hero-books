@@ -63,7 +63,7 @@ function isActiveLiveOrder(order: AnalyticsReportingRecord): boolean {
 }
 
 function hasAwaitingApproval(order: AnalyticsReportingRecord): boolean {
-  if (order.customer_approval_status === 'revision_requested') {
+  if (['admin_override', 'revision_requested'].includes(String(order.customer_approval_status))) {
     return false;
   }
 
@@ -294,6 +294,10 @@ export async function GET(request: NextRequest) {
       ],
       approvalFunnel: [
         { stage: 'Pending approval', count: awaitingApproval.length },
+        {
+          stage: 'Admin override — no customer response',
+          count: orders.filter((order) => order.customer_approval_status === 'admin_override').length,
+        },
         {
           stage: 'Approved',
           count: orders.filter((order) => order.customer_approval_status === 'approved').length,
