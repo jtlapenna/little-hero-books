@@ -1,4 +1,4 @@
-import { describeW2B, planW2BResume } from '../src/lib/w2b-recovery';
+import { describeW2B, planW2BResume, dispatchW2BResume } from '../src/lib/w2b-recovery';
 import strictAssert from 'node:assert/strict';
 import { observeWorkflowFailure } from '../src/lib/workflow-failure-observer';
 import { reconcileStoppedW3Claim } from '../src/lib/w3-claim-recovery';
@@ -1146,7 +1146,7 @@ async function main(): Promise<void> {
   strictAssert.equal(patches.at(-1)?.execution_status,'error_requires_manual_review');
   strictAssert.doesNotMatch(JSON.stringify(patches), /private provider data/);
   let alertCount = 0;
-  const observer = {...testPorts, order: async () => eligible, w2a:async()=>{throw Error('unexpected W2A');},
+  const observer = {...testPorts, dispatch:async()=>{throw Error('unexpected dispatch');}, order: async () => eligible, w2a:async()=>{throw Error('unexpected W2A');},
     alert:async()=>{alertCount++;return {} as never;},
     reconcile:async (target:Record<string,unknown>, _unused:unknown, options?:typeof recovery) =>
       reconcileStoppedW3Claim(target,testPorts,options)};
@@ -1189,7 +1189,33 @@ async function main(): Promise<void> {
     result2b,async()=>child2b,{...io2b,...deps});
   strictAssert.match(describeW2B(result2b).summary,/Pose 2 .*lost its job ID/);
   strictAssert.doesNotMatch(describeW2B(result2b).summary,/private data/);
-  strictAssert.equal((await plan()).action,'resume');
+  const recovery2b = await plan();
+  strictAssert.equal(recovery2b.action,'resume');
+  const before = {...row2b,id:17,started_at:parent2b.startedAt};
+  const ready = {...before,...recovery2b.patch};
+  const claimed2b = {...ready,current_workflow:'2B',execution_status:'processing',started_at:'2026-01-01T00:08:00Z'};
+  const routed: Record<string,unknown>[] = [];
+  const dispatch = async (candidate:Record<string,unknown>, count=0, after:Record<string,unknown>=claimed2b) => {
+    let reads = 0;
+    return dispatchW2BResume(before,'200',async id=>{
+      strictAssert.equal(id,17);
+      return reads++ ? after : candidate;
+    }, {processing:async()=>count,send:async order=>{routed.push(order);}});
+  };
+  strictAssert.equal(await dispatch(ready,5),false);
+  for (const changes of [{id:18},{next_workflow:'4'},{print_submission_id:'sent'},{product_info:{}},
+    {product_info:{...ready.product_info,_amazon_cancelled_at:'now'}},{has_flags:true},{current_workflow:'2B'}]) {
+    strictAssert.equal(await dispatch({...ready,...changes}),false);
+  }
+  strictAssert.equal(routed.length,0);
+  strictAssert.equal(await dispatch(ready,4),true);
+  strictAssert.equal(routed.length,1);
+  strictAssert.equal(routed[0].id,17);
+  strictAssert.equal(routed[0].next_workflow,'2B');
+  strictAssert.ok(!('product_info' in routed[0]) && !('force' in routed[0]));
+  strictAssert.equal(await dispatch(ready,0,ready),false);
+  strictAssert.equal(routed.length,2);
+  strictAssert.equal((await plan({product_info:{_amazon_cancelled_at:'now'}})).action,'held');
   for (const change of [{retry_count:1},{has_flags:true},{manifest_2b_url:'done'},{character_hash:'other'}]) {
     strictAssert.equal((await plan(change)).action,'held');
   }

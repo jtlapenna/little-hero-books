@@ -1,3 +1,5 @@
+import { isCancelledOrder } from './order-cancellation';
+import { n8nRecoveryBaseUrl } from './n8n-recovery-client';
 import { supabase } from './supabase-client';
 import { claimTime, failureRecord as record } from './w2a-execution-failure';
 import { getCronExcludedOrderReason } from './cron-order-guards';
@@ -80,7 +82,7 @@ export async function planW2BResume(row: Row, parent: Row, body: Row, result: Ro
       row.current_workflow !== '2B' || row.execution_status !== 'processing' || row.next_workflow !== '2B' ||
       row.manifest_2b_url || row.has_flags !== false || row.requires_human_review ||
       row.customer_approval_status !== 'not_requested' || record(review?.preBria)?.status !== 'approved' ||
-      record(review?.postBria)?.status !== 'pending' || !info || getCronExcludedOrderReason(row) ||
+      record(review?.postBria)?.status !== 'pending' || !info || isCancelledOrder(row) || getCronExcludedOrderReason(row) ||
       body.bookId !== row.print_book_id || !body.characterHash || body.characterHash !== row.character_hash ||
       body.print_config_version !== row.print_config_version || body.print_format_id !== row.print_format_id ||
       body.force || body.workflow !== '2B') return held('Check the stopped step, approvals and book version in Workflow details.');
@@ -157,4 +159,49 @@ export async function planW2BResume(row: Row, parent: Row, body: Row, result: Ro
     product_info:{...info,[resumeKey]:{ executionId:parent.id, jobId:target.id, attemptId:attempt.id,
       poseNumber:ctx.poseNumber, preserved:saved.length, queuedAt:now }},
   }};
+}
+
+// The scheduled router is operator-run and also does intake, reminders and print
+// work. Route only this verified continuation through the normal W1.1 claim.
+const dispatchPorts = {
+  async processing() {
+    const {data,error} = await supabase.from('queue_status').select('processing_count').single();
+    if (error) throw Error('Capacity unavailable');
+    return data?.processing_count;
+  },
+  async send(order: Row) {
+    const target = n8nRecoveryBaseUrl() + '/webhook/w1-1-router-sibtest';
+    const configured = process.env.N8N_ROUTER_WEBHOOK_URL?.trim().replace(/\/+$/, '');
+    if (configured && configured !== target) throw Error('Router configuration changed');
+    const response = await fetch(target, {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({orders:[order]}), redirect:'error', signal:AbortSignal.timeout(10000)});
+    await response.body?.cancel();
+    if (!response.ok) throw Error('Router did not confirm receipt');
+  },
+};
+
+export async function dispatchW2BResume(before: Row, executionId: string,
+    read: (id:number)=>Promise<Row|null>, io = dispatchPorts): Promise<boolean> {
+  const id = Number(before.id);
+  if (!Number.isSafeInteger(id) || id < 1 || !before.orderId || !before.character_hash) return false;
+  const count = await io.processing();
+  if (!Number.isSafeInteger(count) || count < 0 || count >= 5) return false;
+  const queued = await read(id);
+  const marker = (row: Row) => record(record(row.product_info)?.[resumeKey]);
+  const fields = ['id','orderId','root_order_id','amazon_order_id','character_hash','next_workflow',
+    'one_manifest_url','print_book_id','print_format_id','print_config_version'];
+  if (!queued || fields.some(k=>queued[k] !== before[k]) || marker(queued)?.executionId !== executionId ||
+      queued.execution_status !== 'ready_for_processing' || queued.next_workflow !== '2B' ||
+      queued.current_workflow || queued.started_at || queued.retry_count !== 1 || queued.error_type ||
+      queued.manifest_2b_url || queued.manifest_3_url || queued.print_submission_id || queued.print_claim_token ||
+      queued.lulu_job_id || queued.gelato_order_id || queued.has_flags !== false || queued.requires_human_review ||
+      record(record(queued.review_stages)?.preBria)?.status !== 'approved' ||
+      record(record(queued.review_stages)?.postBria)?.status !== 'pending' ||
+      isCancelledOrder(queued) || getCronExcludedOrderReason(queued)) return false;
+  // Never replay a timeout. A webhook receipt alone does not prove the claim.
+  await io.send(Object.fromEntries(fields.map(k=>[k,queued[k]])));
+  const claimed = await read(id);
+  return !!claimed && claimed.id === id && claimed.orderId === before.orderId &&
+    marker(claimed)?.executionId === executionId && claimed.execution_status === 'processing' &&
+    claimed.current_workflow === '2B' && !claimed.error_type && time(claimed.started_at) > time(before.started_at);
 }

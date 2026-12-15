@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "a9e1d1d7d18a734b70741392b1133ef9fed57b139cf61022a8768b54a3271430",
+  "sourceSnapshotSha256": "02d9c12e4ff06c31da5f6b0c3793c66c2996dd399927f4f3384d1e3f1b99fca4",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -1053,7 +1053,7 @@
     {
       "path": "back-end/scripts/test-w2-workflow-contracts.ts",
       "kind": "source",
-      "sha256": "66ece86b6915ac49ba7ea18f043ebc097ef89ebfedd0ef16262601846bc80f30"
+      "sha256": "ac44d1de8bf9f66a6d8d52c65055b1d6bbc683f5d01b1708e51dc1d933a564a1"
     },
     {
       "path": "back-end/scripts/test-w2a-base-input.ts",
@@ -1153,7 +1153,7 @@
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-2b/route.ts",
       "kind": "source",
-      "sha256": "cbf41f53d685957725837d05d82f44209a2aeea2c583e5d8ebdd98387f67b7cb"
+      "sha256": "edc590a80bd453d3d2a1bdfa6f154d6ad8fc44628f9526868b610250e1a78830"
     },
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-3/route.ts",
@@ -1383,7 +1383,7 @@
     {
       "path": "back-end/src/app/orders/[orderId]/page.tsx",
       "kind": "source",
-      "sha256": "9951f546716e34047ed9bea53b71169084c95ccaacbfb5668d8fbbebf95c5a8e"
+      "sha256": "821a5e429deeb4656415ba6950a1b24a33ba0f0af8b0cda93f6d986fe3600d83"
     },
     {
       "path": "back-end/src/components/assets/asset-grid.tsx",
@@ -1998,7 +1998,7 @@
     {
       "path": "back-end/src/lib/w2b-recovery.ts",
       "kind": "source",
-      "sha256": "7c7279c35b48382cec8572efc502a32f9b6e4779adceb5cfcb5d9002da253d57"
+      "sha256": "39250b0b8452f2c802a4aa70bcf37bfba5d657c9cdcb2472710117c363ab10f4"
     },
     {
       "path": "back-end/src/lib/w3-calibration-http.ts",
@@ -2023,7 +2023,7 @@
     {
       "path": "back-end/src/lib/workflow-failure-observer.ts",
       "kind": "source",
-      "sha256": "6da392b9b5c3415098dee363b1364255689bc8e9c516f359c1e7ed19c68f7544"
+      "sha256": "a14cb4b624f7f5c8c24b0ee15bb94e773fa5963602bc4d767c98f0a11810de40"
     },
     {
       "path": "back-end/src/lib/workflow-jobs/repository.ts",
