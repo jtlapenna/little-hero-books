@@ -38,29 +38,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
-  // PSEUDOCODE
-  // - Load the existing order (by any identifier) so we can update by primary key (id)
-  // - Clear 2A/2B manifest per-entry Bria fields (best-effort)
-  // - Rewind downstream pointers so routing targets 2B (not 3/4) even if order previously completed later steps
-  // - Queue the order back to router for 2B by updating the same DB row (never insert)
-
-  // Allow same-origin requests (internal admin page) without auth
-  const origin = request.headers.get('origin');
-  const referer = request.headers.get('referer');
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || '';
-  const isSameOrigin = !origin || 
-                       origin?.includes(siteUrl) || 
-                       referer?.includes(siteUrl) ||
-                       origin?.includes('littleherolabs.com') ||
-                       referer?.includes('littleherolabs.com');
-  
-  if (!isSameOrigin) {
-    return NextResponse.json({ 
-      error: 'Unauthorized',
-      details: 'Request must be from same origin'
-    }, { status: 401 });
-  }
-
+  const auth = await requireAdminAuth(request);
+  if (!auth.ok) return auth.response;
   const { orderId } = await params;
 
   if (!orderId) {

@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "d457e24305a47e5cf46eb9ca2161fc1e585b5b0c4d02bf62f0018797251358db",
+  "sourceSnapshotSha256": "a9e1d1d7d18a734b70741392b1133ef9fed57b139cf61022a8768b54a3271430",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -658,7 +658,7 @@
     {
       "path": "back-end/scripts/test-admin-auth.ts",
       "kind": "source",
-      "sha256": "ed3ac61141c0a41943e505e9e6e0089c195acda80fd6a56e413b7cf15c6eb29c"
+      "sha256": "433847bb058a0c835161a6ea42d00eeaf42f6e6b2e4d1da47b6950a429de7313"
     },
     {
       "path": "back-end/scripts/test-admin-login.ts",
@@ -1153,7 +1153,7 @@
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-2b/route.ts",
       "kind": "source",
-      "sha256": "2550fb8350c23defa6feca6ea6e264d42cb8d07dd304feaca36e92083fddcd80"
+      "sha256": "cbf41f53d685957725837d05d82f44209a2aeea2c583e5d8ebdd98387f67b7cb"
     },
     {
       "path": "back-end/src/app/api/admin/orders/[orderId]/regenerate-3/route.ts",
