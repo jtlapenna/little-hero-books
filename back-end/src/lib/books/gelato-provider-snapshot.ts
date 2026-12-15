@@ -50,7 +50,7 @@ export async function loadGelatoConnectedOrders(rootIds: string[], getOrder: (id
 
 function normalized(value: string | undefined) { return (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase(); }
 export function validateGelatoConnectedOrders(orders: GelatoProviderOrder[], request: GelatoDraftOrderRequest, draftOnly = false,
-  releasedUspsServiceMayDiffer = false) {
+  releasedServices?: ReadonlySet<string>) {
   const expected = new Map(request.items.map((item) => [item.itemReferenceId, item]));
   const seen = new Set<string>();
   const orderIds = new Set(orders.map((order) => order.id));
@@ -66,11 +66,15 @@ export function validateGelatoConnectedOrders(orders: GelatoProviderOrder[], req
         throw new Error('Gelato draft graph contains release, payment or production evidence');
       }
     }
-    // The USPS service can be changed when a draft is paid for in Gelato. Status refresh may record that;
-    // every other caller still requires the service that was requested.
+    // The operator can change shipping when paying for a Gelato draft.
+    // Only status refresh may accept an alternate service. Preserve legacy
+    // USPS changes and bind cross-carrier changes to the saved book policy.
     const service = order.shipment?.shipmentMethodUid;
-    const serviceAccepted = service === undefined || service === request.shipmentMethodUid ||
-      (releasedUspsServiceMayDiffer && order.orderType === 'order' && service.startsWith('usps_') && request.shipmentMethodUid.startsWith('usps_'));
+    const requested = request.shipmentMethodUid;
+    const serviceAccepted = service === undefined || service === requested ||
+      (!draftOnly && order.orderType === 'order' && releasedServices !== undefined &&
+        ((service.startsWith('usps_') && requested.startsWith('usps_')) ||
+         (releasedServices.has(service) && releasedServices.has(requested))));
     if (order.orderReferenceId !== request.orderReferenceId || order.customerReferenceId !== request.customerReferenceId ||
         order.currency !== request.currency || !serviceAccepted || (draftOnly && order.orderType !== 'draft') ||
         order.connectedOrderIds.some((id) => !orderIds.has(id))) throw new Error('Gelato connected graph request identity mismatch');
@@ -100,7 +104,7 @@ export async function validateGelatoConnectedOrdersWithFiles(
   orders: GelatoProviderOrder[], request: GelatoDraftOrderRequest,
   verifyFile?: (itemReferenceId: string, providerUrl: string, expectedUrl: string) => Promise<boolean>,
   draftOnly = false,
-  releasedUspsServiceMayDiffer = false,
+  releasedServices?: ReadonlySet<string>,
 ) {
   const changed: Array<{ reference: string; providerUrl: string; expectedUrl: string }> = [];
   const normalizedOrders = orders.map((order) => ({ ...order, items: order.items.map((item) => {
@@ -113,11 +117,11 @@ export async function validateGelatoConnectedOrdersWithFiles(
     }) };
   }) }));
   // Preflight proves graph identity. No normalized result leaves this function before byte checks.
-  validateGelatoConnectedOrders(normalizedOrders, request, draftOnly, releasedUspsServiceMayDiffer);
+  validateGelatoConnectedOrders(normalizedOrders, request, draftOnly, releasedServices);
   for (const file of changed) {
     if (!verifyFile || !await verifyFile(file.reference, file.providerUrl, file.expectedUrl)) {
       throw new Error('Gelato stored file differs from its registered artifact');
     }
   }
-  return validateGelatoConnectedOrders(normalizedOrders, request, draftOnly, releasedUspsServiceMayDiffer);
+  return validateGelatoConnectedOrders(normalizedOrders, request, draftOnly, releasedServices);
 }

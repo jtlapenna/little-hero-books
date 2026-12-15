@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "dda7dad1e3ce3b9b341c4945e4d7d60bcf3f343f56aab5b735a7f715955abf9a",
+  "sourceSnapshotSha256": "8cac8a02ce3ffb3ee2fd89114b130390d03135f849b81c02607b1b3b349a4232",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -848,7 +848,7 @@
     {
       "path": "back-end/scripts/test-gelato-lifecycle.ts",
       "kind": "source",
-      "sha256": "f33fa0c051597c50e2b0c013e69e318152f19ac2254ca6af4526b1c05fd162f7"
+      "sha256": "07e72389e5a83bc0994ffb2c7085102f871d327c259809fdfb028eb344d3651a"
     },
     {
       "path": "back-end/scripts/test-gelato-local-journey.ts",
@@ -868,7 +868,7 @@
     {
       "path": "back-end/scripts/test-gelato-notifications.ts",
       "kind": "source",
-      "sha256": "f2d2cbe6228844f6f22accc2c861b07970664678f820e2a1f47ebf78a3567406"
+      "sha256": "0f62933600986066538572981967a2d37bdd81849354f8b43376b74f29ba16ab"
     },
     {
       "path": "back-end/scripts/test-gelato-ordinary-release-store.ts",
@@ -1668,7 +1668,7 @@
     {
       "path": "back-end/src/lib/books/gelato-lifecycle.ts",
       "kind": "source",
-      "sha256": "e8e1286c7e86f5b9d48d45d207a3ec7c5c5f2173bf69e5e2a3f9ced43966ffb0"
+      "sha256": "3689f4abb31d8a8c59b53b7644a3c531a6783a2d8048ddeeab56b9b96218f488"
     },
     {
       "path": "back-end/src/lib/books/gelato-native-queue.ts",
@@ -1708,7 +1708,7 @@
     {
       "path": "back-end/src/lib/books/gelato-provider-snapshot.ts",
       "kind": "source",
-      "sha256": "04951a5d112e1fce3716269bdf0b0bcec6fc31d33bbe22e7a0b42289942648cb"
+      "sha256": "e6640c30aa86d0295d6044ce4928d59dcadcc5f8b0437fcb70f76c791fc74240"
     },
     {
       "path": "back-end/src/lib/books/gelato-release-review.ts",

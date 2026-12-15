@@ -128,7 +128,9 @@ export async function refreshGelatoSubmission(submissionId: string, dependencies
   const saved = GelatoSavedSnapshotSchema.parse(context.submission.request_snapshot);
   const expected = context.providerOrders.map((entry) => ({ providerOrderId: entry.provider_order_id, digest: entry.snapshot_digest, eventAt: entry.last_event_at, observationRevision: entry.observation_revision ?? 0 }));
   let results: ReturnType<typeof buildGelatoLifecycleResults>;
-  try { const graph = await validateGelatoConnectedOrdersWithFiles(await loadGelatoConnectedOrders(context.providerOrders.map((entry) => entry.provider_order_id), dependencies.get ?? getGelatoOrder), saved.request, (reference, url, expected) => { const members = context.members.filter((member) => member.item_reference_id === reference); if (members.length !== 1 || !dependencies.verifyStoredFile) return Promise.resolve(false); return dependencies.verifyStoredFile(members[0], url, expected); }, false, true); results = buildGelatoLifecycleResults(context, graph); }
+  const releasedServices = new Set(Object.values(saved.config.shipmentMethodPolicy.tiers)
+    .flatMap(rule => rule.kind === 'uid' && /^(usps|ups)_/.test(rule.uid) ? [rule.uid] : []));
+  try { const graph = await validateGelatoConnectedOrdersWithFiles(await loadGelatoConnectedOrders(context.providerOrders.map((entry) => entry.provider_order_id), dependencies.get ?? getGelatoOrder), saved.request, (reference, url, expected) => { const members = context.members.filter((member) => member.item_reference_id === reference); if (members.length !== 1 || !dependencies.verifyStoredFile) return Promise.resolve(false); return dependencies.verifyStoredFile(members[0], url, expected); }, false, releasedServices); results = buildGelatoLifecycleResults(context, graph); }
   catch (error) {
     await dependencies.store.transition('hold_gelato_provider_refresh', { p_submission_id: submissionId, p_expected: expected, p_reason: 'provider_refresh_requires_review' });
     if (error instanceof GelatoProviderReadError) throw error;

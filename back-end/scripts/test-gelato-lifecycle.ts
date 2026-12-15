@@ -127,7 +127,14 @@ async function main() {
   } };
   assert.equal((await refreshGelatoSubmission(draftContext.submission.id, { store: serviceStore, get: async () => otherService })).needsAttention, false);
   assert.deepEqual([applied[0].orderType, applied[0].status, applied[0].actionReason], ['order', 'in_production', null]);
+  const expedited = { ...otherService, shipment: { shipmentMethodUid: 'ups_2_day', packages: [] } };
+  assert.equal((await refreshGelatoSubmission(draftContext.submission.id, { store: serviceStore, get: async () => expedited })).needsAttention, false);
+  assert.equal(applied[0].snapshot.shipment?.shipmentMethodUid, 'ups_2_day');
+  assert.throws(() => validateGelatoConnectedOrders([expedited], snapshot.request as Parameters<typeof validateGelatoConnectedOrders>[1]), /request identity/);
   for (const refused of [
+    { ...draft, shipment: expedited.shipment },
+    { ...expedited, shippingAddress: { ...expedited.shippingAddress, postCode: '00000' } },
+    { ...expedited, orderReferenceId: 'unrelated' },
     { ...otherService, shipment: { shipmentMethodUid: 'ups_ground', packages: [] } },
     { ...draft, shipment: { shipmentMethodUid: 'usps_priority_mail', packages: [] } },
   ]) await assert.rejects(refreshGelatoSubmission(draftContext.submission.id, { store: serviceStore, get: async () => refused }), /valid provider snapshot/);
