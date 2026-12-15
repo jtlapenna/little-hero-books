@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "02d9c12e4ff06c31da5f6b0c3793c66c2996dd399927f4f3384d1e3f1b99fca4",
+  "sourceSnapshotSha256": "dda7dad1e3ce3b9b341c4945e4d7d60bcf3f343f56aab5b735a7f715955abf9a",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -718,7 +718,7 @@
     {
       "path": "back-end/scripts/test-book-reassembly.ts",
       "kind": "source",
-      "sha256": "bc8309837397312efdb64ba34657f207fa490fc13585c817fc90b1d14f3d0a36"
+      "sha256": "ec9b9910f20868dbb4fd09bc975756578afee4ca5ce8d322c4d10c71d75d19d8"
     },
     {
       "path": "back-end/scripts/test-checkout-preparation-route.ts",
@@ -1283,7 +1283,7 @@
     {
       "path": "back-end/src/app/api/internal/w3/build-assembly-input/route.ts",
       "kind": "source",
-      "sha256": "39de7a19734c8ed5b5328af5c660ace02586d3b0755cf2b0542a757291616860"
+      "sha256": "980df256ed926e666fdd5423df859be7c57fb5719b8862f2799bf2f07a7acf17"
     },
     {
       "path": "back-end/src/app/api/internal/w3/normalize-pose/route.ts",
