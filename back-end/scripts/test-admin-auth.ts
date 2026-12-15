@@ -137,7 +137,8 @@ async function main() {
     assert.ok(routes.has(join(process.cwd(),'src/app/api/admin/orders/[orderId]/archive/route.ts')));
     assert.ok(routes.has(join(process.cwd(),'src/app/api/admin/orders/archive-bulk/route.ts')));
     assert.ok(routes.has(join(process.cwd(),'src/app/api/admin/orders/[orderId]/base-character/route.ts')), 'Base character generation must be inventoried');
-    assert.equal(routes.size, 25);
+    assert.ok(routes.has(join(process.cwd(),'src/app/api/admin/orders/[orderId]/regenerate-2b/route.ts')), 'W2B resume and regeneration must be inventoried');
+    assert.equal(routes.size, 26);
     let handlers = 0;
     for (const path of routes) {
       const module = await import(path);
@@ -149,14 +150,18 @@ async function main() {
         assert.equal(dbCalls, before); handlers++;
       }
     }
-    assert.equal(handlers, 35);
+    assert.equal(handlers, 37);
+    const { PATCH: resume } = await import('../src/app/api/admin/orders/[orderId]/regenerate-2b/route');
+    const beforeResume = dbCalls;
+    assert.equal((await resume(req({authorization:'Bearer '+machine},'PATCH'),{params:Promise.resolve({orderId:'synthetic'})})).status,403);
+    assert.equal(dbCalls, beforeResume);
     const { POST: acknowledge } = await import('../src/app/api/admin/workflow-alerts/[alertId]/acknowledge/route');
     for (const [headers, expected] of [[{ ...jwtHeader, origin }, 'john@example.test'], [{ authorization: `Bearer ${machine}` }, 'backend-automation']] as const) {
       const response = await acknowledge(req({ ...headers, 'x-admin-email': 'forged@example.test', 'x-admin-user': 'another-forged-actor' }, 'POST'), { params: Promise.resolve({ alertId: '1' }) });
       assert.equal(response.status, 200); assert.equal(actor, expected);
     }
     assert.equal(keyCalls, 1, 'verified issuer JWKS should be cached across requests');
-    console.log('Admin identity: signed claims, CSRF, machine compatibility, 34 actual handler denials, async gating and verified actor attribution passed');
+    console.log('Admin identity: signed claims, CSRF, machine compatibility, 37 actual handler denials, async gating and verified actor attribution passed');
   } finally {
     globalThis.fetch = originalFetch;
     for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key];

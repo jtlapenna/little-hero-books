@@ -325,6 +325,10 @@ export async function claimWorkflowJob(
   client: SupabaseLike = supabase,
 ): Promise<WorkflowJobRecord | null> {
   const job = await getWorkflowJobById(jobId, client);
+  // Re-check the fresh database snapshot before the claim CAS. Expiry alone
+  // never authorizes another paid Bria submission.
+  if (job?.job_type === 'w2b-single-pose' && (job.status !== 'queued' || job.attempt_count !== 0 ||
+      job.external_request_id || job.external_status_url)) return null;
   if (!job || !canClaimWorkflowJob(job, options.now)) {
     return null;
   }

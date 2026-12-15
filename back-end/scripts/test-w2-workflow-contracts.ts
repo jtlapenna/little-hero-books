@@ -1,3 +1,4 @@
+import { describeW2B, planW2BResume } from '../src/lib/w2b-recovery';
 import strictAssert from 'node:assert/strict';
 import { observeWorkflowFailure } from '../src/lib/workflow-failure-observer';
 import { reconcileStoppedW3Claim } from '../src/lib/w3-claim-recovery';
@@ -698,6 +699,36 @@ async function main(): Promise<void> {
     "Repo-centric W2B subworkflow should carry the repo-centric workflow name",
   );
   const w2bNormalizeNode = getNode(w2bWorkflow, "Normalize Input");
+  // A delayed Bria response must not lose its owner, restart the counter,
+  // submit another image, or publish the first (in-progress) status.
+  const pollCode = new Function('$json','$runIndex','$items',getCode(w2bWorkflow,'Decide Poll'));
+  const pollOriginal = {orderId:'fixture',poseNumber:2,workflowJobId:3,workflowAttemptId:4,
+    workflowClaimed:true, workflowJobStatus:'polling', attempt:0, resumePolling:true,
+    briaRequestId:'fixture',briaStatusUrl:'https://engine.prod.bria-api.com/v2/status/fixture'};
+  const build = new Function('$json', getCode(w2bWorkflow,'Build Bria Payload'));
+  const resumed = build(pollOriginal)[0].json;
+  strictAssert.equal(resumed.workflowJobStatus,'polling');
+  strictAssert.throws(()=>build({...pollOriginal,briaStatusUrl:'https://example.org/'}));
+  strictAssert.throws(()=>build({...pollOriginal,workflowJobStatus:'running'}));
+  const pathToWait = w2bWorkflow.connections?.['Reuse Bria request'] as {main:{node:string}[][]};
+  strictAssert.deepEqual(pathToWait.main.map(port=>port[0].node),['Wait','Bria Submit']);
+  const polls = [resumed];
+  const items = (name:string,_:number,i:number) => {
+    strictAssert.equal(name,'Wait');return [{json:polls[i]}];
+  };
+  for (let i=0;i<3;i++) {
+    const value = pollCode(i<2 ? {status:'IN_PROGRESS'} : {status:'COMPLETED',result:{image_url:'fixture'}},i,items)[0].json;
+    strictAssert.equal(value.attempt,i+1);
+    strictAssert.equal(value.workflowJobId,3);
+    strictAssert.equal(value.workflowAttemptId,4);
+    polls.push(value);
+  }
+  strictAssert.equal(polls[3].briaStatus,'completed');
+  strictAssert.throws(()=>pollCode({},1,()=>[]));
+  strictAssert.equal(pollCode({},19,()=>[{json:{...pollOriginal,attempt:19}}])[0].json.briaStatus,'timeout');
+  const preserve = new Function('$items','$json','$binary',getCode(w2bWorkflow,'Preserve Binary Path Context'));
+  strictAssert.equal(preserve((key:string)=>key==='If Completed'?[{json:polls[3]}]:[],{},{})[0].json.briaStatus,'completed');
+
   const w2bBuildBriaCode = getCode(w2bWorkflow, "Build Bria Payload");
   const w2bExtractTrackingCode = getCode(w2bWorkflow, "Extract Bria Tracking");
   const w2bQaKeyCode = getCode(w2bWorkflow, "QA: Key for Neon BG");
@@ -1133,6 +1164,39 @@ async function main(): Promise<void> {
     read:async()=>({...transient,workflowId:'8ZqgZ7ksY0Fj8Acx'})})).action,'alerted');
   strictAssert.equal(alertCount,1);
   strictAssert.equal(patches.length,beforeDuplicate);
+
+  const work = {...pollOriginal,bookId:'book',characterHash:'hash',approvedKey:'pose',workflowJobIdempotencyKey:'key'};
+  const wrap = (json:unknown) => [{data:{main:[[{json}]]}}];
+  const result2b = {error:{executionId:'201',workflowId:'4fxha79xAEaYEBYb',node:{name:'Log Workflow Job Poll'},
+    messages:['Workflow job not found: private data']},runData:{
+      'Build Worklist':wrap(work),'Execute Workflow: s2B-sw':[{executionStatus:'error'}]}};
+  const parent2b = {id:'200',workflowId:'KhMxEgo57Deo1QWu',status:'error',
+    startedAt:'2026-01-01T00:00:00Z',stoppedAt:'2026-01-01T00:01:00Z'};
+  const child2b = {...parent2b,id:'201',mode:'integrated',workflowId:'4fxha79xAEaYEBYb',
+    data:{parentExecution:{executionId:'200',workflowId:parent2b.workflowId},
+      resultData:{lastNodeExecuted:'Log Workflow Job Poll',runData:{'Normalize Input':wrap(work)}}}};
+  const row2b = {orderId:'fixture',current_workflow:'2B',next_workflow:'2B',execution_status:'processing',
+    customer_approval_status:'not_requested',has_flags:false,product_info:{},character_hash:'hash',
+    error_type:'w2b_stopped_pending',error_message:'Stopped (execution 200).',print_book_id:'book',
+    manifest_2a_url:'book/orders/fixture/manifests/2a-manifest.json',review_stages:{preBria:{status:'approved'},postBria:{status:'pending'}}};
+  const job2b = {id:3,order_id:'fixture',job_type:'w2b-single-pose',book_id:'book',stage:'2b',idempotency_key:'key',
+    normalized_input_snapshot:work,status:'polling',attempt_count:1,lease_expires_at:'2026-01-01T00:05:00Z',
+    external_request_id:'fixture',external_status_url:pollOriginal.briaStatusUrl,external_provider:'bria'};
+  const io2b = {now:()=>Date.parse('2026-01-01T00:07:00Z'),jobs:async()=>[job2b] as never,
+    latest:async()=>({job_id:3,id:4,attempt:1,status:'polling',provider_request_id:'fixture',provider_status_url:pollOriginal.briaStatusUrl} as never),
+    manifest:async()=>({...work,entries:[{...work,approved:true,status:'approved'}]}),exists:async()=>true};
+  const plan = (overrides={},deps={}) => planW2BResume({...row2b,...overrides},parent2b,{...work,workflow:'2B'},
+    result2b,async()=>child2b,{...io2b,...deps});
+  strictAssert.match(describeW2B(result2b).summary,/Pose 2 .*lost its job ID/);
+  strictAssert.doesNotMatch(describeW2B(result2b).summary,/private data/);
+  strictAssert.equal((await plan()).action,'resume');
+  for (const change of [{retry_count:1},{has_flags:true},{manifest_2b_url:'done'},{character_hash:'other'}]) {
+    strictAssert.equal((await plan(change)).action,'held');
+  }
+  for (const change of [{external_status_url:'https://example.org/'},{attempt_count:2},{status:'succeeded'},
+    {lease_expires_at:'2026-01-01T01:00:00Z'}]) {
+    strictAssert.equal((await plan({},{jobs:async()=>[{...job2b,...change}]})).action,'held');
+  }
 
   const {configure, monitorId, parents} = require('../../scripts/w15-failure-routing.cjs');
   const monitor = {id: monitorId,settings:{callerIds:'',callerPolicy:'workflowsFromSameOwner'},

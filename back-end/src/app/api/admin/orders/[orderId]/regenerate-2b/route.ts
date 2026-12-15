@@ -1,3 +1,9 @@
+import { requireAdminAuth } from '@/lib/admin-auth';
+import { isHumanAdminIdentity } from '@/lib/admin-auth-policy';
+import { readBoundedRequestText } from '@/lib/request-body';
+import { findExactPreviewOrder } from '@/lib/customer-preview-access';
+import { claimTime } from '@/lib/w2a-execution-failure';
+import { observeWorkflowFailure } from '@/lib/workflow-failure-observer';
 import { BookReviewConflict } from '@/lib/book-review-invalidation';
 import { requiresW3ClaimRecovery } from '@/lib/w3-claim-recovery';
 import { heldW2AFailure } from '@/lib/w2a-execution-failure';
@@ -32,29 +38,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
-  // PSEUDOCODE
-  // - Load the existing order (by any identifier) so we can update by primary key (id)
-  // - Clear 2A/2B manifest per-entry Bria fields (best-effort)
-  // - Rewind downstream pointers so routing targets 2B (not 3/4) even if order previously completed later steps
-  // - Queue the order back to router for 2B by updating the same DB row (never insert)
-
-  // Allow same-origin requests (internal admin page) without auth
-  const origin = request.headers.get('origin');
-  const referer = request.headers.get('referer');
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || '';
-  const isSameOrigin = !origin || 
-                       origin?.includes(siteUrl) || 
-                       referer?.includes(siteUrl) ||
-                       origin?.includes('littleherolabs.com') ||
-                       referer?.includes('littleherolabs.com');
-  
-  if (!isSameOrigin) {
-    return NextResponse.json({ 
-      error: 'Unauthorized',
-      details: 'Request must be from same origin'
-    }, { status: 401 });
-  }
-
+  const auth = await requireAdminAuth(request);
+  if (!auth.ok) return auth.response;
   const { orderId } = await params;
 
   if (!orderId) {
@@ -110,6 +95,10 @@ export async function POST(
       );
     }
 
+    if (currentOrder.error_type === 'w2b_stopped_pending' || currentOrder.current_workflow === '2B' ||
+        (currentOrder.execution_status === 'ready_for_processing' && currentOrder.next_workflow === '2B')) {
+      return NextResponse.json({error:'Background removal is held or in progress. Use Check and resume backgrounds.'},{status:409});
+    }
     if (requiresW3ClaimRecovery(currentOrder)) return NextResponse.json({ error: 'Use Inspect Workflow or Regenerate 3 to recover W3 assembly' }, { status: 409 });
     if (heldW2AFailure(currentOrder)) return NextResponse.json({ error: 'Resolve the W2A failure in W2A Recovery before regeneration' }, { status: 409 });
 
@@ -300,5 +289,30 @@ export async function POST(
       },
       { status: 500 }
     );
+  }
+}
+
+// Separate verb so a downgraded server cannot turn a safe resume into regeneration.
+export async function PATCH(request: NextRequest, {params}: {params: Promise<{orderId:string}>}) {
+  const auth = await requireAdminAuth(request);
+  if (!auth.ok) return auth.response;
+  if (!isHumanAdminIdentity(auth)) return NextResponse.json({error:'Administrator sign-in required.'},{status:403});
+  const {orderId} = await params;
+  const snapshot = await readBoundedRequestText(request,1024).then(text=>JSON.parse(text)).catch(()=>null);
+  const conflict = (error:string) => NextResponse.json({error},{status:409});
+  try {
+    const row = await findExactPreviewOrder(orderId);
+    const matches = (a:unknown,b:unknown) => Date.parse(claimTime(a) ?? '') === Date.parse(claimTime(b) ?? '');
+    const executionId = String(row?.error_message).match(/\(execution (\d{1,30})\)/)?.[1];
+    if (!row || row.orderId !== orderId || !executionId || row.error_type !== 'w2b_stopped_pending' ||
+        !matches(snapshot?.updatedAt,row.updated_at) || !matches(snapshot?.startedAt,row.started_at)) {
+      return conflict('The order changed. Refresh and check its current status.');
+    }
+    const decision = await observeWorkflowFailure(executionId,'recover',undefined,{id:row.id,updatedAt:row.updated_at});
+    if (decision.action !== 'reconciled') return conflict('reason' in decision && decision.reason ||
+      'The stopped run could not be verified. Inspect Workflow details before retrying.');
+    return NextResponse.json({success:true});
+  } catch {
+    return conflict('Unable to confirm recovery. Refresh the order and check Workflow details.');
   }
 }
