@@ -27,6 +27,7 @@ export async function buildW2BPoseInputResponse(
   body: JsonRecord,
   options: {
     defaultBackendUrl?: string;
+    canResumePolling?: boolean;
     instrumentPoseJob?: (
       payload: BuildW2BPoseInputResult,
     ) => Promise<W2BPoseWorkflowFields>;
@@ -38,7 +39,7 @@ export async function buildW2BPoseInputResponse(
   const workflowFields =
     options.instrumentPoseJob
       ? await options.instrumentPoseJob(result)
-      : await claimAndStartW2BPoseJob(result);
+      : await claimAndStartW2BPoseJob(result, {canResumePolling: options.canResumePolling});
 
   if (!workflowFields.workflowClaimed || !workflowFields.workflowAttemptId) throw Error('W2B pose claim was not acquired; provider work is held');
   return {
@@ -88,6 +89,7 @@ export async function POST(request: NextRequest) {
   try {
     const response = await buildW2BPoseInputResponse(body, {
       defaultBackendUrl: request.nextUrl.origin,
+      canResumePolling: request.headers.get('X-LHL-W2B-Resume') === 'poll-v1',
     });
     return NextResponse.json(response);
   } catch (error: unknown) {

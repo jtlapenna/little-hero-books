@@ -1,3 +1,7 @@
+import { supabase } from '../supabase-client';
+import { resumeKey, trustedTracking } from '../w2b-recovery';
+import { claimTime } from '../w2a-execution-failure';
+import { getLatestWorkflowJobAttemptForJob } from './repository';
 import { createHash } from 'node:crypto';
 import {
   appendWorkflowJobEvent,
@@ -26,9 +30,16 @@ export interface W2BPoseWorkflowFields {
   workflowAttemptId: number | null;
   workflowAttempt: number | null;
   workflowClaimed: boolean;
+  resumePolling?: true;
+  briaRequestId?: string;
+  briaStatusUrl?: string;
 }
 
 export interface W2BPoseWorkItemLike {
+  workflowJobStatus?: string | null;
+  workflowAttemptId?: number | null;
+  workflowAttempt?: number | null;
+  workflowClaimed?: boolean;
   orderId: string;
   rootOrderId?: string | null;
   amazonOrderId?: string | null;
@@ -59,6 +70,7 @@ export interface ClaimW2BPoseJobOptions {
   leaseOwner?: string;
   workerKind?: string;
   leaseMs?: number;
+  canResumePolling?: boolean;
 }
 
 export interface W2BPoseJobRepository {
@@ -280,12 +292,41 @@ async function resolveJobForW2BPose(
   return created;
 }
 
+// Never create a new provider attempt for a submitted or ambiguous job.
+async function resumeBriaPoll(job: WorkflowJobRecord, input: W2BPoseWorkItemLike): Promise<W2BPoseWorkflowFields> {
+  const attempt = await getLatestWorkflowJobAttemptForJob(job.id);
+  const snap = job.normalized_input_snapshot;
+  const {data:order,error} = await supabase.from('orders').select('product_info,character_hash,print_book_id')
+    .eq('orderId',input.orderId).eq('execution_status','processing').eq('current_workflow','2B')
+    .is('error_type',null).is('manifest_2b_url',null).is('print_submission_id',null).maybeSingle();
+  const marker = order?.product_info?.[resumeKey];
+  if (error || !attempt || !trustedTracking(job,attempt) || job.attempt_count !== 1 ||
+      job.lease_owner === 'w2b:resume' || !job.lease_expires_at ||
+      !(Date.parse(claimTime(job.lease_expires_at) ?? '') <= Date.now()) ||
+      marker?.jobId !== job.id || marker.attemptId !== attempt.id || marker.poseNumber !== input.poseNumber ||
+      order?.character_hash !== input.characterHash || order?.print_book_id !== input.bookId ||
+      snap.characterHash !== input.characterHash || snap.approvedKey !== input.approvedKey ||
+      snap.poseNumber !== input.poseNumber || input.force) throw Error('W2B has no verified polling continuation');
+  const {data,error:conflict} = await supabase.from('workflow_jobs').update({
+    lease_owner:'w2b:resume', lease_expires_at:new Date(Date.now()+300000).toISOString(), status:'polling',
+  }).eq('id',job.id).eq('updated_at',job.updated_at).eq('status',job.status)
+    .eq('attempt_count',job.attempt_count).eq('external_request_id',job.external_request_id!)
+    .eq('lease_expires_at',job.lease_expires_at).select('id').maybeSingle();
+  if (conflict || !data) throw Error('W2B polling continuation already claimed or changed');
+  return {...buildWorkflowFields(job,attempt,true), workflowJobStatus:'polling', resumePolling:true,
+    briaRequestId:job.external_request_id!, briaStatusUrl:job.external_status_url!};
+}
+
 export async function claimAndStartW2BPoseJob(
   input: W2BPoseWorkItemLike,
   options: ClaimW2BPoseJobOptions = {},
   repository: W2BPoseJobRepository = defaultRepository,
 ): Promise<W2BPoseWorkflowFields> {
   const job = await resolveJobForW2BPose(input, repository);
+  if (job.external_request_id || job.external_status_url || job.attempt_count > 0 || job.status !== 'queued') {
+    if (options.canResumePolling && ['running','polling'].includes(job.status)) return resumeBriaPoll(job,input);
+    throw Error('Existing W2B pose held. Refusing a duplicate Bria submission.');
+  }
   const leaseOwner = options.leaseOwner ?? DEFAULT_W2B_LEASE_OWNER;
   const workerKind = options.workerKind ?? DEFAULT_W2B_WORKER_KIND;
 

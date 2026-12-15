@@ -269,6 +269,8 @@ function OrderDetail() {
   const [creating2aManifest, setCreating2aManifest] = useState(false);
   const [creating2bManifest, setCreating2bManifest] = useState(false);
   const [resettingOrder, setResettingOrder] = useState(false);
+  const [checkingBackgrounds,setCheckingBackgrounds] = useState(false);
+  const [backgroundMessage,setBackgroundMessage] = useState<string | null>(null);
   const [retryingAssembly, setRetryingAssembly] = useState(false);
   const [assemblyRetryError, setAssemblyRetryError] = useState<string | null>(null);
   const [assemblyRetryNotice, setAssemblyRetryNotice] = useState<string | null>(null);
@@ -431,6 +433,7 @@ function OrderDetail() {
       setShowCharacterRecovery(false);
       setAssemblyRetryError(null);
       setAssemblyRetryNotice(null);
+      setCheckingBackgrounds(false); setBackgroundMessage(null);
       setRetryingAssembly(false);
       setOrder(null);
       setWorkflowRefreshWarning(null);
@@ -887,6 +890,30 @@ function OrderDetail() {
   // Unmount during a rebuild even if W3 will publish to the same manifest URL.
   const waitingForAssembly = retryingAssembly || (order.nextWorkflow === '3' && isWorkflowQueued) || assemblyActive;
   const canCheckAssembly = assemblyActive && Boolean(order.updatedAt && order.startedAt) && !bookReviewOwnershipIssue(order, true);
+  const resumeBackgrounds = async () => {
+    if (checkingBackgrounds || !order.updatedAt || !order.startedAt ||
+        !confirm('Check the stopped run, reuse the original Bria request and process only unfinished backgrounds?')) return;
+    const routeId = String(params.orderId);
+    const isCurrent = () => detailActiveRef.current && currentRouteOrderRef.current === routeId;
+    setCheckingBackgrounds(true);
+    setBackgroundMessage(null);
+    try {
+      const response = await fetch('/api/admin/orders/' + encodeURIComponent(order.orderId) + '/regenerate-2b', {
+        method:'PATCH',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({updatedAt:order.updatedAt,startedAt:order.startedAt}),
+      });
+      const body = await readJsonResponse(response);
+      if (!response.ok || body.success !== true) throw Error(extractApiErrorMessage(body,'Could not confirm recovery.'));
+      if (isCurrent()) setBackgroundMessage('Background removal queued. Completed poses will be kept.');
+    } catch (e) {
+      if (isCurrent()) setBackgroundMessage(e instanceof Error ? e.message : 'Refresh to check the order.');
+    } finally {
+      if (isCurrent()) {
+        await fetchOrder(routeId);
+        if (isCurrent()) setCheckingBackgrounds(false);
+      }
+    }
+  };
   const retryAssembly = async (recoverOnly: boolean) => {
     const confirmation = recoverOnly ? 'Check this run and retry book assembly with the existing poses and backgrounds if it has stopped?' :
       'Rebuild book assembly using the existing poses and backgrounds? This returns the assembled book to review.';
@@ -1471,6 +1498,7 @@ function OrderDetail() {
             errorType={order.errorType} retryCount={order.retryCount} workflowStep={order.workflowStep}
             currentWorkflow={order.currentWorkflow} />
         )}
+        {backgroundMessage && <p className="mb-3 text-sm font-semibold" role="status">{backgroundMessage}</p>}
         {(stoppedWorkflow || assemblyFailed || order.errorType?.startsWith('w2a_') || isWorkflowProcessing || isWorkflowQueued) && (
           <section className="admin-status-card mb-4 rounded-xl border p-4 sm:p-5"
             aria-label="Workflow status" data-attention={stoppedWorkflow || assemblyFailed || order.errorType?.startsWith('w2a_') || false}>
@@ -1483,8 +1511,16 @@ function OrderDetail() {
                 <p className="mt-1 text-sm text-gray-700 [overflow-wrap:anywhere]">{stoppedWorkflow || assemblyFailed || order.errorType?.startsWith('w2a_')
                   ? order.errorMessage || (assemblyFailed ? 'The last run stopped before finishing the book.' : 'Check the saved run before resuming.')
                   : isWorkflowProcessing ? 'Elapsed time ' + formatElapsedSince(order.startedAt) : 'Next step is ' + humanizeWorkflowStage(order.nextWorkflow) + '.'}</p>
+                {order.errorType === 'w2b_stopped_pending' && <p className="mt-2 text-sm font-semibold">
+                  Keep completed poses. Resume checks the original Bria request and only queues unfinished backgrounds if safe.
+                </p>}
                 {(assemblyFailed || canCheckAssembly) && <p className="mt-1 text-sm font-semibold">Assembly retry reuses the completed images.</p>}
               </div>
+              {order.errorType === 'w2b_stopped_pending' && order.updatedAt && order.startedAt && (
+                <button type="button" className="admin-button-primary sm:shrink-0" disabled={checkingBackgrounds} onClick={() => void resumeBackgrounds()}>
+                  {checkingBackgrounds ? 'Checking saved poses…' : 'Check and resume backgrounds'}
+                </button>
+              )}
               {(canCheckAssembly || (assemblyFailed && order.updatedAt && !bookReviewOwnershipIssue(order))) && (
                 <button type="button" className="admin-button-primary sm:shrink-0" disabled={retryingAssembly} onClick={() => void retryAssembly(true)}>
                   {retryingAssembly ? 'Checking assembly…' : canCheckAssembly ? 'Check and retry assembly' : 'Retry assembly'}
