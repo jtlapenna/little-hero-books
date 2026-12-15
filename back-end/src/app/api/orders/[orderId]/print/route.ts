@@ -438,7 +438,7 @@ async function sendToPrint(
   );
 
   try {
-    let body: { source?: string; reprint_reason?: string; reprint_note?: string; expected_order_ids?: unknown } = {};
+    let body: { source?: string; override_version?: unknown; reprint_reason?: string; reprint_note?: string; expected_order_ids?: unknown } = {};
     try {
       body = await request.json();
     } catch {
@@ -515,6 +515,10 @@ async function sendToPrint(
       }
 
       if (siblingMembers.length > 1) {
+        if (siblingMembers.some(member => ['pending', 'revision_requested', 'rejected'].includes(String(member.customer_approval_status)) ||
+            (member.customer_approval_required === true && member.customer_approval_status !== 'approved'))) {
+          throw createValidationError('Customer approval not current for every book in this group.');
+        }
         const providerBlocker = getPrintGroupProviderBlocker(siblingMembers);
         if (providerBlocker) throw createValidationError(providerBlocker);
 
@@ -565,6 +569,32 @@ async function sendToPrint(
       await validateOrderReadinessForPrint(currentOrder, currentPerBookOrderId);
     }
 
+    // Never turn a queue request into a customer decision. Only a human confirming
+    // this version of an unanswered single-book proof can waive its approval.
+    const approval = currentOrder.customer_approval_status;
+    if (approval === 'pending' || body.override_version !== undefined) {
+      if (approval !== 'pending' || !isHumanAdminIdentity(auth) || body.source !== 'manual-admin' ||
+          typeof body.override_version !== 'string' || body.override_version !== currentOrder.updated_at ||
+          !Array.isArray(body.expected_order_ids) || orderTargets.length !== 1 || isReprint ||
+          currentOrder.customer_approval_approved_at || isCancelledOrder(currentOrder)) {
+        return NextResponse.json({ error: 'Refresh Print Status. Only a signed-in admin can confirm an override for the current unanswered proof.' }, { status: 409 });
+      }
+      const { data, error } = await supabase.rpc('queue_admin_print_override', {
+        p_row_id: currentOrderRowId, p_book_id: currentPerBookOrderId, p_version: body.override_version, p_actor: auth.actor,
+      });
+      if (error) return NextResponse.json({ error: 'Could not verify the override. Check Print Status before retrying.' }, { status: 503 });
+      if (data !== true) return NextResponse.json({ error: 'The order changed or has no eligible unanswered proof. Refresh and review the order.' }, { status: 409 });
+      return NextResponse.json({
+        success: true, message: getPrintQueueSuccessMessage(currentProvider, false, 1),
+        orderId: currentPerBookOrderId, queuedOrderIds: [currentPerBookOrderId], rootOrderId: null, grouped: false,
+        next_workflow: '4', execution_status: 'ready_for_processing', isReprint: false,
+      });
+    }
+    if (approval === 'revision_requested' || approval === 'rejected' ||
+        (currentOrder.customer_approval_required === true && approval !== 'approved')) {
+      return NextResponse.json({ error: 'Resolve the customer review before printing.' }, { status: 409 });
+    }
+
     const updates: Record<string, unknown> = {
       next_workflow: '4',
       execution_status: 'ready_for_processing',
@@ -584,8 +614,6 @@ async function sendToPrint(
       printFulfillmentStatus: null,
       printFulfillmentStartedAt: null,
       printFulfillmentFinishedAt: null,
-      // Admin "Send to Print" bypasses customer approval; set approved so cron router includes the order.
-      customer_approval_status: 'approved',
     };
 
     if (orderTargets.length === 1) {

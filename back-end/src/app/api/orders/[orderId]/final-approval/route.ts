@@ -172,7 +172,7 @@ async function handleFinalApproval(
       !(['book_assembly_completed', 'customer_approval'].includes(String(orderRecord.workflow_step)) ||
         unchanged || (returning && orderRecord.customer_approval_status === 'not_requested')) ||
       !(unchanged || reviewed) ||
-      orderRecord.has_flags === true || Object.values(flags).some(count => Number(count) > 0) || orderRecord.customer_approval_status === 'approved') {
+      orderRecord.has_flags === true || Object.values(flags).some(count => Number(count) > 0) || ['approved','admin_override'].includes(String(orderRecord.customer_approval_status))) {
     return NextResponse.json({ error: 'Complete and review the current unflagged book before creating customer approval.' }, { status: 409 });
   }
   try {

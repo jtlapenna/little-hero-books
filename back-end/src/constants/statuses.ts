@@ -111,7 +111,9 @@ export enum ReviewStageStatus {
  * Customer Approval Status
  * Status for customer approval workflow
  */
+export const ADMIN_OVERRIDE_LABEL = 'Admin override — no customer response';
 export enum CustomerApprovalStatus {
+  ADMIN_OVERRIDE = 'admin_override',
   PENDING = 'pending',
   APPROVED = 'approved',
   REVISION_REQUESTED = 'revision_requested',
@@ -231,6 +233,7 @@ export const StatusLabels: Record<string, string> = {
   [ReviewStageStatus.FLAGGED]: 'Flagged',
   
   // Customer Approval Statuses
+  [CustomerApprovalStatus.ADMIN_OVERRIDE]: ADMIN_OVERRIDE_LABEL,
   [CustomerApprovalStatus.REVISION_REQUESTED]: 'Revision Requested',
   
   // Lifecycle Statuses

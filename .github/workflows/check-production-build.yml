@@ -53,6 +53,7 @@ jobs:
         run: |
           export PATH="$(pg_config --bindir):$PATH"
           bash database/tests/archive-order-version.sh
+          bash database/tests/admin-print-override.sh
       - name: Verify bounded public request bodies and signed Stripe payloads
         run: node --import tsx scripts/test-request-body.ts
         working-directory: back-end

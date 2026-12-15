@@ -308,6 +308,10 @@ function calculateWorkflowStatus(order: Order): DisplayStatus {
     return DisplayStatus.NEEDS_REVISION;
   }
 
+  if (customerApprovalStatus === CustomerApprovalStatus.ADMIN_OVERRIDE) {
+    return order.nextWorkflow === '4' || order.currentWorkflow === '4' ? DisplayStatus.PREPARING_PRINT : DisplayStatus.READY_TO_PRINT;
+  }
+
   // 3. Awaiting customer (only if not already approved)
   const isCustomerApproved = customerApprovalStatus === CustomerApprovalStatus.APPROVED || 
                              rawStatus === OrderStatus.CUSTOMER_APPROVED ||

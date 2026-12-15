@@ -1,5 +1,6 @@
 'use client';
 
+import { ADMIN_OVERRIDE_LABEL } from '@/constants/statuses';
 import { bookReviewOwnershipIssue } from '@/lib/book-review-ownership';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import {
@@ -305,7 +306,8 @@ export function PostPdfStage({
   const orderStatus = order.status ?? '';
   const revisionCount = typeof order.revisionCount === 'number' ? order.revisionCount : 0;
   const customerApprovedPreview = customerApprovalStatus === 'approved';
-  const previewStatus = customerApprovedPreview ? 'Approved'
+  const overridden = customerApprovalStatus === 'admin_override';
+  const previewStatus = overridden ? ADMIN_OVERRIDE_LABEL : customerApprovedPreview ? 'Approved'
     : customerApprovalStatus === 'revision_requested' ? 'Revision requested'
     : finalApprovalIsLoading ? 'Sending…'
     : notificationSuppressed ? 'Test only'
@@ -314,7 +316,7 @@ export function PostPdfStage({
     : notificationWasSent ? 'Awaiting customer'
     : customerApprovalStatus && customerApprovalStatus !== 'pending'
       ? customerApprovalStatus.replace(/_/g, ' ') : 'Not sent';
-  const previewStatusColor = customerApprovedPreview ? 'bg-green-100 text-green-800'
+  const previewStatusColor = overridden ? 'bg-amber-100 text-amber-900' : customerApprovedPreview ? 'bg-green-100 text-green-800'
     : deliveryUnverified || notificationFailed || customerApprovalStatus === 'revision_requested' ? 'bg-orange-100 text-orange-800'
     : notificationWasSent ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-700';
   const deliveryChannel = latestNotification?.channel === 'email' ? 'email'
@@ -349,7 +351,7 @@ export function PostPdfStage({
     ? printBookCount > 1 ? `Create ${printBookCount} Held Gelato Drafts` : 'Create Held Gelato Draft'
     : printBookCount > 1 ? `Send ${printBookCount} Books to Print` : 'Send to Print';
   const preparingGelato = isGelatoBook && printQueued && !order.isWorkflowTest && !existingGelato;
-  const actionCardTitle = existingGelato ? 'Review Gelato Submission' : preparingGelato ? 'Preparing a Gelato draft' : showPrintAction ? printActionLabel : notificationSuppressed ? 'Create Test Preview' : 'Send for Customer Approval';
+  const actionCardTitle = overridden ? ADMIN_OVERRIDE_LABEL : existingGelato ? 'Review Gelato Submission' : preparingGelato ? 'Preparing a Gelato draft' : showPrintAction ? printActionLabel : notificationSuppressed ? 'Create Test Preview' : 'Send for Customer Approval';
   const reviewPageContext = resolveReviewPageContext({
     bookId: order.bookContext?.bookId ?? order.project ?? null,
     formatId: order.bookContext?.formatId ?? null,
@@ -2049,7 +2051,7 @@ export function PostPdfStage({
             <h4 className="text-lg font-medium text-gray-900">{actionCardTitle}</h4>
             <p className="text-sm text-gray-600 mt-1">
               {existingGelato ? (order.gelatoOrderType === 'draft' ? 'W4 created a held draft. Open Print Status to find it in Gelato and review it before printing.' : 'This book has a saved Gelato submission. Check its status before taking further action.') : preparingGelato
-                ? (order.executionStatus === 'processing' ? 'W4 is preparing the print file. Printing will wait for your review in Gelato.' : 'W4 is queued. The workflow router starts print preparation. No second submission is needed.') : showPrintAction
+                ? (order.executionStatus === 'processing' ? 'W4 is preparing the print file. Printing will wait for your review in Gelato.' : 'W4 is queued. The workflow router starts print preparation. No second submission is needed.') : overridden ? 'An admin authorized printing without a customer response. Check Print Status for progress.' : showPrintAction
                 ? (order.isWorkflowTest ? 'The customer approved the preview. Prepare the print PDF and quote; submission stays held for your separate review.' : order?.printProvider === 'gelato' ? `The customer approved the preview. Create ${printBookCount > 1 ? `${printBookCount} held drafts` : 'a held draft'} for review before printing.` : `The customer approved the preview. Queue ${printBookCount > 1 ? `all ${printBookCount} books` : 'this order'} for print production.`)
                 : isApproved && customerApprovalStatus === 'revision_requested'
                 ? 'The customer asked for a correction. Change the book if it needs it, then re-open approval below.'
@@ -2099,7 +2101,7 @@ export function PostPdfStage({
                   )}
                   {sendingToPrint || printActionPending ? 'Sending...' : printActionLabel}
                 </button>
-              ) : customerApprovalStatus === 'revision_requested' ? null : (
+              ) : overridden ? <button type="button" className="admin-button-primary" onClick={onViewPrintStatus}>View Print Status</button> : customerApprovalStatus === 'revision_requested' ? null : (
               <button
                 onClick={() => {
                   if (!deliveryUnverified || window.confirm('Delivery could not be verified. Send the preview now?')) {
@@ -2214,7 +2216,7 @@ export function PostPdfStage({
                   ) : notificationWasSent && !notificationFailed ? (
                     <span>Sent{deliveryChannel && ` via ${deliveryChannel}`}{sentAt && <> · <span className="whitespace-nowrap">{formatDate(sentAt)}</span></>}</span>
                   ) : null}
-                  {!customerApprovedPreview && previewExpiresAt && (
+                  {!overridden && !customerApprovedPreview && previewExpiresAt && (
                     <span>Expires <span className="whitespace-nowrap">{formatDate(previewExpiresAt)}</span></span>
                   )}
                 </div>

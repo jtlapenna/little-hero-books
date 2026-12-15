@@ -362,6 +362,17 @@ async function getOrder(
   }
 
   // Canonical correction survives auxiliary empty/error/throw paths.
+  if (supabaseOrderRecord && !isArchivedOrder) {
+    if (order.customerApprovalStatus === 'pending') order.printOverrideVersion = supabaseOrderRecord.updated_at;
+    if (order.customerApprovalStatus === 'admin_override') {
+      const { data } = await supabase.from('audit_logs').select('performed_by,details')
+        .eq('order_id', supabaseOrderRecord.id).eq('action', 'admin_print_override')
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (data?.details?.decisionAt) order.printOverride = {
+        actor: data.performed_by, decidedAt: String(data.details.decisionAt).replace(/Z$/, '') + 'Z',
+      };
+    }
+  }
   order.latestCustomerCorrection = readDurableCustomerCorrection(supabaseOrderRecord, order.orderId);
   const correctionRevision = supabaseOrderRecord?.revision_count;
   const allowLegacyCorrection = correctionRevision == null || (Number.isInteger(Number(correctionRevision)) && Number(correctionRevision) > 0);

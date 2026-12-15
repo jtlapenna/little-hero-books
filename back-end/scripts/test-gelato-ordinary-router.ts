@@ -105,6 +105,8 @@ async function main() {
   candidates=[ready(1,{print_provider:null})];await run([]);
   process.env.GELATO_DRAFT_SUBMISSION_ENABLED='true';
   for(const override of [{print_submission_id:'11111111-1111-4111-8111-111111111111'},{print_claim_token:'22222222-2222-4222-8222-222222222222'},{gelato_status:'draft'},{customer_approval_status:'pending'},{customer_approval_status:'revision_requested'},{customer_approval_required:'true'}]){candidates=[ready(1,override)];await run([]);}
+  candidates=[ready(1,{customer_approval_status:'admin_override',customer_approval_required:true})];await run([]);
+  candidates=[ready(1,{customer_approval_status:'admin_override',customer_approval_required:false})];await run([1]);
   candidates=[ready(1)];await run([1]);
   const pair=[ready(1,{orderId:'LOCAL-GROUP-item-1',root_order_id:'LOCAL-GROUP'}),ready(2,{orderId:'LOCAL-GROUP-item-2',root_order_id:'LOCAL-GROUP'})];
   candidates=pair;siblings=pair;slots=2;await run([1,2]);
@@ -354,7 +356,7 @@ async function main() {
   assert.equal(invalidContexts.length,11);
   w0Failure=true;await invokePending('failed-W0-send-continues-next-row',producerPair,producerPair);w0Failure=false;
   await invokePending('missing-cron-auth',[single],[],5,false);await invokePending('at-capacity',[single],[],0);
-  assert.equal(pendingChecks,27);assert.equal(checks,24);
+  assert.equal(pendingChecks,27);assert.equal(checks,26);
 
   const admitted=clone(single);
   admitted.orderId='TEST-NEW-OPERATOR';admitted.amazon_order_id=admitted.orderId;admitted.root_order_id=admitted.orderId;admitted.character_hash=calculateCharacterHash(admitted.character_specs as Record<string,unknown>,String(admitted.orderId));

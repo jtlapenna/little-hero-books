@@ -42,7 +42,7 @@ export async function POST(
     if (!access.ok) return access.response;
     const orderId = access.orderId;
     const order = access.row;
-    if (['approved', 'revision_requested'].includes(String(order.customer_approval_status ?? ''))) {
+    if (['approved', 'admin_override', 'revision_requested'].includes(String(order.customer_approval_status ?? ''))) {
       return NextResponse.json({ error: 'Preview action unavailable' }, { status: 409, headers: corsHeaders });
     }
 

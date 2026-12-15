@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "9dd60e07aaa72d278d74ccf3480195312e5669b105379e9593a08eeb5abbf81f",
+  "sourceSnapshotSha256": "9cddc7cc2dacd5d5c88b789020fea782d6cbbcb311c0da96c93d2920486b6d1e",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -368,7 +368,7 @@
     {
       "path": ".github/workflows/check-production-build.yml",
       "kind": "source",
-      "sha256": "c408c7fa03fefb0c61702e1796d8c2b3fc6a9f947ab2e7ea62ff5ad70f36f604"
+      "sha256": "bd2a05e7ea6caadec713341a13aa8bda699434440cfd017a4cc06ab2ce40ea00"
     },
     {
       "path": ".github/workflows/check-workflow-export-secrets.yml",
@@ -778,7 +778,7 @@
     {
       "path": "back-end/scripts/test-gelato-consumer-api-group-reuse.ts",
       "kind": "source",
-      "sha256": "1e5db2252202a54a58cbc2488995e084b20f729b80882cb2e0dbce5f3d49dca5"
+      "sha256": "ad39084b45f5eb58fdf5b34bb7be46d7ea53e4e3089c99ec33e1d5df948b7055"
     },
     {
       "path": "back-end/scripts/test-gelato-consumer-api.ts",
@@ -868,7 +868,7 @@
     {
       "path": "back-end/scripts/test-gelato-notifications.ts",
       "kind": "source",
-      "sha256": "bb754f99e14ca8f7236ca33a79c99d5b4ca52f3fa4bdf2233d47d50fdf1d522d"
+      "sha256": "f8b537f0e9d6be1a9cb330b28944ce68625c4ca578f60d4dece46ead315e7fda"
     },
     {
       "path": "back-end/scripts/test-gelato-ordinary-release-store.ts",
@@ -878,7 +878,7 @@
     {
       "path": "back-end/scripts/test-gelato-ordinary-router.ts",
       "kind": "source",
-      "sha256": "8c7418631556927590b8b54297baa853bbe2bf797c7f5de9cf0d261bfb1d5e01"
+      "sha256": "3b9f043695aa508840db1137a630b8a3f4075004d8927f01d741a7735e676e2a"
     },
     {
       "path": "back-end/scripts/test-gelato-pricing-replay.ts",
@@ -1328,7 +1328,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/final-approval/route.ts",
       "kind": "source",
-      "sha256": "291edbb5ed91ff88aba829fdf4d123ab85d7be160da54f6d0d06546c1700c386"
+      "sha256": "d1d186562327d2588384a2096e9076e88692230fbedef2b94656844655e7e41c"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/flag/route.ts",
@@ -1338,7 +1338,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/print/route.ts",
       "kind": "source",
-      "sha256": "dad9357fd34b6ed8a466eb8e74c99134ee03d12ba060be9e3731fd619fa58cd2"
+      "sha256": "435b1f9a8a7702a3147257de7f2018ca9ca37634d576a5360c3fb085ed3257ea"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/queue-workflow-3/route.ts",
@@ -1363,7 +1363,7 @@
     {
       "path": "back-end/src/app/api/orders/[orderId]/route.ts",
       "kind": "source",
-      "sha256": "4be9e951ed61bbd1081038058088870ba660fc100843bb92576aebd747367d65"
+      "sha256": "44095e29bf5fc6004ae83d129ff6593684fbfbe7d9167c50f0bd94a654999cc9"
     },
     {
       "path": "back-end/src/app/api/orders/[orderId]/trigger-book-assembly/route.ts",
@@ -1383,7 +1383,7 @@
     {
       "path": "back-end/src/app/orders/[orderId]/page.tsx",
       "kind": "source",
-      "sha256": "821a5e429deeb4656415ba6950a1b24a33ba0f0af8b0cda93f6d986fe3600d83"
+      "sha256": "3b0f709a56583d79c2ab51b02d3d38852590c218da9cea98923ac94ae5ea16b3"
     },
     {
       "path": "back-end/src/components/assets/asset-grid.tsx",
@@ -1433,7 +1433,7 @@
     {
       "path": "back-end/src/components/stages/post-pdf-stage.tsx",
       "kind": "source",
-      "sha256": "5be3679a662497b5a4c8262baa5c6afe9d4a91498274a91b874c679462accc58"
+      "sha256": "b2993b3d61ae5b30371308abc7eb4b3182eb6d19603f94a41eae8947585a017c"
     },
     {
       "path": "back-end/src/components/stages/workflow-test-print-review.tsx",
@@ -1538,7 +1538,7 @@
     {
       "path": "back-end/src/lib/book-review-invalidation.ts",
       "kind": "source",
-      "sha256": "58ad8cd0ac5e6ad97dc50b7c52d38b59a4965ad32fe3c3650fe34bd4edea3e92"
+      "sha256": "f5dd51d4f7ad370dcf6f1c54785bc2c12cc1b86a4a79158ec97f19687b6b34b4"
     },
     {
       "path": "back-end/src/lib/book-review-ownership.ts",
@@ -2058,7 +2058,7 @@
     {
       "path": "back-end/src/types/order.ts",
       "kind": "source",
-      "sha256": "98c1752c11223e01d5e870cea782a3e8193e350c552e09f2ceac12f5c26ff2af"
+      "sha256": "403cd2248f9c2b7fa136cecb3ee30a811ab41b71ce63e21f80ecd70918fb63f4"
     },
     {
       "path": "back-end/tsconfig.gelato-admission-settlement.json",

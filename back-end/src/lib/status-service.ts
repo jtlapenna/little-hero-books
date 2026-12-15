@@ -82,6 +82,8 @@ export function calculateOrderStatusFromOrder(order: StatusCalculationOrder | nu
     return mapLuluStatusToOrderStatus(order.lulu_status);
   }
   
+  if (order.customer_approval_status === 'admin_override') return OrderStatus.PENDING_PRINT;
+
   // 3. Check customer approval
   if (order.customer_approval_required) {
     if (order.customer_approval_status === 'pending') return OrderStatus.PENDING_CUSTOMER_APPROVAL;

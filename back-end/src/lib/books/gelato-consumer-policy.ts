@@ -63,7 +63,7 @@ export function shouldExcludeFromPrintPhaseAttention(order: AttentionOrderLike):
   if (isActionableGelatoAttention(order)) return false;
   const hasLulu = Boolean(order.lulu_job_id || order.lulu_status);
   return hasLulu || order.workflow_step === 'print_fulfillment' ||
-    (order.next_workflow === '4' && order.customer_approval_status === 'approved');
+    (order.next_workflow === '4' && ['approved','admin_override'].includes(String(order.customer_approval_status)));
 }
 
 function toTrimmedString(value: unknown): string | null {

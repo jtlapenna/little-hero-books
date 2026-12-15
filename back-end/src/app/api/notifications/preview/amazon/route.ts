@@ -64,6 +64,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (order.customer_approval_status === 'admin_override') {
+      return NextResponse.json({ error: 'This proof is closed for printing.' }, { status: 409 });
+    }
+
     // Marked overnight test order: never message the customer/buyer (skip, not an error).
     if (isOvernightTestOrder(order)) {
       return NextResponse.json(

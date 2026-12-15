@@ -29,7 +29,7 @@ export function bookReviewInvalidation(row: Row, stage: BookReviewStage, now = n
     ...(stage === 'postPdf' ? {} : { manifest_3_url: null, workflow_step: 'customer_revision' }),
     ...(!row.current_workflow && !row.started_at ? { execution_status: 'done' } : {}),
     review_stages: review, human_approved: false, human_reviewed_at: null, human_reviewer: null,
-    customer_approval_required: row.customer_approval_required === true || ['pending', 'approved', 'revision_requested'].includes(String(row.customer_approval_status)),
+    customer_approval_required: row.customer_approval_required === true || ['pending', 'approved', 'admin_override', 'revision_requested'].includes(String(row.customer_approval_status)),
     customer_approval_status: 'not_requested', customer_approval_approved_at: null, customer_approval_requested_at: null,
     next_workflow: null, updated_at: now.toISOString() };
 }
