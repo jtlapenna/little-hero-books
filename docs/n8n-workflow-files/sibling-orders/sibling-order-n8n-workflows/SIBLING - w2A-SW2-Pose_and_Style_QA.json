@@ -149,7 +149,8 @@
           "id": "7jdcfc9T2O9vensv",
           "name": "Google Gemini(PaLM) Api account"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -245,7 +246,8 @@
           "id": "7jdcfc9T2O9vensv",
           "name": "Google Gemini(PaLM) Api account"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -896,6 +898,92 @@
       ],
       "id": "cadf62d7-47cd-48ff-b321-735625325628",
       "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Retry only explicit temporary refusals, never an ambiguous or completed request.\nconst e = $json.error ?? $json;\nconst text = [typeof e === 'string' ? e : e.message, e.description, $json.errorMessage, $json.message, $json.description].filter(Boolean).join(' ');\nconst status = Number(e.httpCode || e.statusCode || e.status || $json.statusCode || e.code) || 0;\nconst billing = /prepay|prepaid|billing|payment required|daily limit|quota exceeded|insufficient credit/i.test(text);\nconst auth = /api key|unauthenticated|permission denied|unauthorized/i.test(text);\nconst uncertain = /timed? ?out|timeout|socket|reset by peer|ECONN|network error|aborted/i.test(text);\nconst temporary = !billing && !auth && !uncertain && !$json.candidates && !e.candidates &&\n  (status ? (status === 503 || status === 429) : /service unavailable|high demand|model is overloaded|too many requests|rate limit exceeded/i.test(text));\nconst delay = [10,25,50][$runIndex];\nconst hint = e.headers?.['retry-after'] ?? $json.headers?.['retry-after'];\nconst seconds = Math.max(delay, Number(hint || 0));\nconst inBudget = true;\nif (temporary && seconds > 0 && seconds <= 60 && inBudget) {\n  return {json:{retrySeconds:Math.ceil(seconds),retryNumber:$runIndex+1},pairedItem:{item:0}};\n}\nthrow new Error(billing ? 'Gemini billing or prepaid credits unavailable' : auth ? 'Gemini permission denied' : temporary ? 'Gemini service unavailable after bounded retries' : 'Gemini request failed. Inspect the provider error before retrying.');"
+      },
+      "id": "9684369b-ec00-435b-b674-0a6e2e5ad4df",
+      "name": "Pose QA - Check Gemini availability",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2032,
+        -66
+      ]
+    },
+    {
+      "parameters": {
+        "amount": "={{ $json.retrySeconds }}",
+        "unit": "seconds"
+      },
+      "id": "b4f6798b-a228-4b6b-aa0a-1c016ce7dd63",
+      "name": "Pose QA - Wait before retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [
+        -2452,
+        -66
+      ],
+      "webhookId": "582a137a-5560-419a-b58f-59587f04ad90"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The subworkflow handles one book or pose. Reuse its exact request, including request ID.\nconst original = $items('IF: Test Mode? (4)1', 1, 0);\nif (original.length !== 1 || !original[0]?.json?.qaRequestBody) throw Error('Original Gemini request unavailable');\nreturn {json:original[0].json,pairedItem:{item:0}};"
+      },
+      "id": "40b15c3c-459d-4127-906c-a9f015ad8103",
+      "name": "Pose QA - Restore Gemini request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2662,
+        -66
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Retry only explicit temporary refusals, never an ambiguous or completed request.\nconst e = $json.error ?? $json;\nconst text = [typeof e === 'string' ? e : e.message, e.description, $json.errorMessage, $json.message, $json.description].filter(Boolean).join(' ');\nconst status = Number(e.httpCode || e.statusCode || e.status || $json.statusCode || e.code) || 0;\nconst billing = /prepay|prepaid|billing|payment required|daily limit|quota exceeded|insufficient credit/i.test(text);\nconst auth = /api key|unauthenticated|permission denied|unauthorized/i.test(text);\nconst uncertain = /timed? ?out|timeout|socket|reset by peer|ECONN|network error|aborted/i.test(text);\nconst temporary = !billing && !auth && !uncertain && !$json.candidates && !e.candidates &&\n  (status ? (status === 503 || status === 429) : /service unavailable|high demand|model is overloaded|too many requests|rate limit exceeded/i.test(text));\nconst delay = [10,25,50][$runIndex];\nconst hint = e.headers?.['retry-after'] ?? $json.headers?.['retry-after'];\nconst seconds = Math.max(delay, Number(hint || 0));\nconst inBudget = true;\nif (temporary && seconds > 0 && seconds <= 60 && inBudget) {\n  return {json:{retrySeconds:Math.ceil(seconds),retryNumber:$runIndex+1},pairedItem:{item:0}};\n}\nthrow new Error(billing ? 'Gemini billing or prepaid credits unavailable' : auth ? 'Gemini permission denied' : temporary ? 'Gemini service unavailable after bounded retries' : 'Gemini request failed. Inspect the provider error before retrying.');"
+      },
+      "id": "e0852250-a078-4218-9173-4bdc60f368c1",
+      "name": "Style QA - Check Gemini availability",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2496,
+        830
+      ]
+    },
+    {
+      "parameters": {
+        "amount": "={{ $json.retrySeconds }}",
+        "unit": "seconds"
+      },
+      "id": "fe82d5ce-2caf-4b85-b128-82fed35df5a4",
+      "name": "Style QA - Wait before retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [
+        -2916,
+        830
+      ],
+      "webhookId": "6aeb3aa4-5daa-4b93-bede-1f40ed5a6808"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The subworkflow handles one book or pose. Reuse its exact request, including request ID.\nconst original = $items('IF: Test Mode? (Style)', 1, 0);\nif (original.length !== 1 || !original[0]?.json?.qaRequestBody) throw Error('Original Gemini request unavailable');\nreturn {json:original[0].json,pairedItem:{item:0}};"
+      },
+      "id": "4b31d48a-6c56-4147-bbb7-8dd7fc1ee5f9",
+      "name": "Style QA - Restore Gemini request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -3126,
+        830
+      ]
     }
   ],
   "pinData": {
@@ -1140,6 +1228,13 @@
             "type": "main",
             "index": 1
           }
+        ],
+        [
+          {
+            "node": "Style QA - Check Gemini availability",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -1192,6 +1287,13 @@
         [
           {
             "node": "Drop QA Payload1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pose QA - Check Gemini availability",
             "type": "main",
             "index": 0
           }
@@ -1371,6 +1473,72 @@
         [
           {
             "node": "Return QA Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pose QA - Wait before retry": {
+      "main": [
+        [
+          {
+            "node": "Pose QA - Restore Gemini request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pose QA - Restore Gemini request": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Pose QA (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pose QA - Check Gemini availability": {
+      "main": [
+        [
+          {
+            "node": "Pose QA - Wait before retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Style QA - Wait before retry": {
+      "main": [
+        [
+          {
+            "node": "Style QA - Restore Gemini request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Style QA - Restore Gemini request": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Style QA (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Style QA - Check Gemini availability": {
+      "main": [
+        [
+          {
+            "node": "Style QA - Wait before retry",
             "type": "main",
             "index": 0
           }

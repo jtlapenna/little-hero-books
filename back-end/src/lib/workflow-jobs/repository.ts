@@ -362,13 +362,28 @@ export async function claimRejectedW2APoseJob(
   client: SupabaseLike = supabase as unknown as SupabaseLike,
 ): Promise<WorkflowJobRecord | null> {
   if (job.stage !== '2a' || job.job_type !== 'w2a-single-pose' || job.status !== 'succeeded') return null;
+  return reserveTerminalPose(job, options, client);
+}
+
+// Caller must verify the exact admin-admitted attempt and active native parent.
+// Leave ordinary job claiming closed to all terminal states.
+export async function claimUnavailableW2APoseJob(
+  job: WorkflowJobRecord, options: ClaimWorkflowJobOptions,
+  client: SupabaseLike = supabase as unknown as SupabaseLike,
+): Promise<WorkflowJobRecord | null> {
+  if (job.stage !== '2a' || job.job_type !== 'w2a-single-pose' || job.status !== 'failed' ||
+      job.external_provider !== 'gemini' || job.attempt_count !== 1 || job.max_attempts <= 1) return null;
+  return reserveTerminalPose(job, options, client);
+}
+
+async function reserveTerminalPose(job: WorkflowJobRecord, options: ClaimWorkflowJobOptions, client: SupabaseLike) {
   const now = options.now ?? new Date();
   const { data, error } = await client.from('workflow_jobs').update({
     status: 'claimed', attempt_count: job.attempt_count + 1,
     lease_owner: options.leaseOwner, lease_expires_at: buildWorkflowJobLeaseExpiry(now, options.leaseMs),
     claimed_at: now.toISOString(), completed_at: null, failed_at: null, next_retry_at: null,
     result_snapshot: {}, last_error: null, normalized_input_snapshot: options.normalizedInputSnapshot,
-  }).eq('id', job.id).eq('status', 'succeeded').eq('updated_at', job.updated_at)
+  }).eq('id', job.id).eq('status', job.status).eq('updated_at', job.updated_at)
     .eq('attempt_count', job.attempt_count).select('*').maybeSingle();
   if (error) throw error;
   return (data as WorkflowJobRecord | null) ?? null;

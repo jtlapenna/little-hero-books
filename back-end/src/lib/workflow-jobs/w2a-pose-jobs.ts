@@ -1,4 +1,4 @@
-import { allowsNativeQAAdoption } from '../w2a-native-retry';
+import { allowsNativeQAAdoption, verifyProviderAdoption } from '../w2a-native-retry';
 import { isDeepStrictEqual } from 'node:util';
 import { parseW2AParentClaim, readActiveW2AParent } from '../w2a-parent-claim';
 import type { BookSnapshotFields } from '../books/book-snapshot';
@@ -6,6 +6,7 @@ import {
   appendWorkflowJobEvent,
   claimWorkflowJob,
   claimRejectedW2APoseJob,
+  claimUnavailableW2APoseJob,
   getWorkflowJobAttemptById,
   createWorkflowJobAttempt,
   enqueueWorkflowJob,
@@ -112,6 +113,7 @@ export interface W2APoseJobRepository {
   getWorkflowJobById: typeof getWorkflowJobById;
   getWorkflowJobByIdempotencyKey: typeof getWorkflowJobByIdempotencyKey;
   claimWorkflowJob: typeof claimWorkflowJob;
+  claimUnavailableW2APoseJob?: typeof claimUnavailableW2APoseJob;
   claimRejectedW2APoseJob?: typeof claimRejectedW2APoseJob;
   getWorkflowJobAttemptById?: typeof getWorkflowJobAttemptById;
   incrementWorkflowJobAttemptCount: typeof incrementWorkflowJobAttemptCount;
@@ -126,6 +128,7 @@ const defaultRepository: W2APoseJobRepository = {
   getWorkflowJobByIdempotencyKey,
   claimWorkflowJob,
   claimRejectedW2APoseJob,
+  claimUnavailableW2APoseJob,
   getWorkflowJobAttemptById,
   incrementWorkflowJobAttemptCount,
   createWorkflowJobAttempt,
@@ -508,7 +511,16 @@ export async function claimAndStartW2APoseJob(
   const workerKind = options.workerKind ?? DEFAULT_W2A_WORKER_KIND;
 
   const claimOptions = { reserveAttemptCount: true, leaseOwner, leaseMs: options.leaseMs, normalizedInputSnapshot: buildQueuedSnapshot(input) };
-  const claimedJob = configuredRetry
+  const providerRetry = job.status === 'failed' && input.poseIdentityContract === 'configured-recipe@v1';
+  if (providerRetry) {
+    const claim = parseW2AParentClaim(input.workflowParentClaim);
+    if (!claim || input.qaRetryProof || configuredRetry) throw Error('Failed generation requires an admitted continuation');
+    await verifyProviderAdoption(await readActiveW2AParent(claim), job, claimOptions.normalizedInputSnapshot, claim);
+    await readActiveW2AParent(claim);
+  }
+  const claimedJob = providerRetry
+    ? await repository.claimUnavailableW2APoseJob?.(job, claimOptions)
+    : configuredRetry
     ? await repository.claimRejectedW2APoseJob?.(job, claimOptions)
     : await repository.claimWorkflowJob(job.id, claimOptions);
 

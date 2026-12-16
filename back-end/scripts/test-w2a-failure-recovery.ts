@@ -165,7 +165,9 @@ async function main() {
     const top = JSON.parse(readFileSync('../docs/n8n-workflow-files/repo-centric/workflows/w2A-Orchestrator.repo-centric.json','utf8'));
     const sw0 = JSON.parse(readFileSync('../docs/n8n-workflow-files/repo-centric/workflows/w2A-SW0-Base_Character_Generation.repo-centric.json','utf8'));
     assert.equal(top.settings.saveDataErrorExecution, 'all'); assert.equal(sw0.settings.saveDataErrorExecution, 'all');
-    for (const name of ['Generate Custom Base Character1', 'Process Gemini API response and extract generated image1']) assert.ok(!sw0.nodes.find((n: any) => n.name === name).onError);
+    assert.equal(sw0.nodes.find((n:any)=>n.name==='Generate Custom Base Character1').onError,'continueErrorOutput');
+    assert.ok(!sw0.nodes.find((n:any)=>n.name==='Process Gemini API response and extract generated image1').onError);
+    assert.equal(sw0.connections['Generate Custom Base Character1'].main[1][0].node,'Base generation - Check Gemini availability');
     assert.ok(top.nodes.find((n: any) => n.type === 'n8n-nodes-base.errorTrigger'));
     assert.equal(top.settings.errorWorkflow, undefined, 'Self error trigger must not be overridden');
     assert.deepEqual(top.connections['W2A Error Trigger'].main, [[{ node: 'Report W2A Execution Failure', type: 'main', index: 0 }]]);

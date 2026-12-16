@@ -489,12 +489,12 @@ function W2ARecoveryPageContent({ selectedOrderId, onOrderRefresh }: {
               <h3 id="resume-poses-title" className="font-semibold">Resume interrupted poses</h3>
               <p className="mt-2">{inspectedOrder.nativeRecovery.message}</p>
               {inspectedOrder.nativeRecovery.retainedPoses.length > 0 && <div className="mt-3 space-y-1">
-                <p>Keep existing poses: {inspectedOrder.nativeRecovery.retainedPoses.join(', ')}.</p>
-                <p>Continue poses: {inspectedOrder.nativeRecovery.remainingPoses.join(', ')}.</p>
+                <p>Keep existing poses: {inspectedOrder.nativeRecovery.retainedPoses.map(n => String(n).padStart(2,'0')).join(', ')}.</p>
+                <p>Continue poses: {inspectedOrder.nativeRecovery.remainingPoses.map(n => String(n).padStart(2,'0')).join(', ')}.</p>
                 <p>You can review and regenerate an individual flagged pose after this run finishes.</p>
               </div>}
               {(inspectedOrder.nativeRecovery.canPrepare || inspectedOrder.nativeRecovery.canResume) && <div className="mt-4 space-y-3">
-                <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={causeResolved} disabled={acting || loading || !verified} onChange={event => setResolvedRevision(event.target.checked ? failureRevision : null)} />I have fixed the cause of this failure.</label>
+                <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={causeResolved} disabled={acting || loading || !verified} onChange={event => setResolvedRevision(event.target.checked ? failureRevision : null)} />{inspectedOrder.nativeRecovery.providerFailure ? 'I have reviewed the temporary Gemini error and am ready to retry.' : 'I have fixed the cause of this failure.'}</label>
                 {inspectedOrder.nativeRecovery.canPrepare && <div>
                   <button type="button" disabled={acting || loading || !verified || !causeResolved} onClick={() => runAction('prepare_native_retry')} className="rounded bg-white px-3 py-2 font-medium text-blue-900 border border-blue-300 disabled:cursor-not-allowed disabled:opacity-50">Check resume readiness</button>
                   <p className="mt-1 text-xs">Checks the saved run and retained images. Saves the resume plan without generating images.</p>
@@ -508,7 +508,7 @@ function W2ARecoveryPageContent({ selectedOrderId, onOrderRefresh }: {
 
             {inspectedOrder.failure && !inspectedOrder.failure.resolvedAt && <div className="m-5 rounded-lg border border-orange-200 bg-orange-50 p-4 text-sm text-orange-950" role="status">
               <h3 className="font-semibold">Character generation stopped</h3>
-              <p className="mt-2">{inspectedOrder.failure.message}</p>
+              <p className="mt-2">{inspectedOrder.nativeRecovery?.providerFailure ?? inspectedOrder.failure.message}</p>
               <p className="mt-2">Execution {inspectedOrder.failure.executionId} · {formatTimestamp(inspectedOrder.failure.failedAt)}</p>
               {inspectedOrder.canRecordFailure && <button disabled={acting || loading || !verified} onClick={() => runAction('record_failure')} className="mt-3 rounded bg-orange-800 px-3 py-2 font-medium text-white disabled:opacity-50">Sync failure to order</button>}
               {inspectedOrder.failureRecorded && <p className="mt-2 font-medium">Failure saved. Generation is on hold.</p>}

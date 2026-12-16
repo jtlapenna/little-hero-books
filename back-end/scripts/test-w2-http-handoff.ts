@@ -158,7 +158,7 @@ async function main() {
       ['Process Gemini API response and extract generated image1', [gateName]],
       [gateName, ['Build Base Face QA Request','Finalize Repo W2A Base Result']],
       ['Build Base Face QA Request', ['Verify Base Face (Gemini)']],
-      ['Verify Base Face (Gemini)', ['Require Base Face Match']],
+      ['Verify Base Face (Gemini)', ['Require Base Face Match','Base QA - Check Gemini availability']],
       ['Require Base Face Match', ['Finalize Repo W2A Base Result']],
     ];
     for (const [source, destinations] of edges) {
@@ -350,6 +350,54 @@ async function main() {
     const unpreparedInspection=await inspectW2ARecoveryOrder(nativeId,{adminBaseUrl:'https://admin.littleherolabs.com',includeExecutionLookup:true});assert.equal(unpreparedInspection.nativeRecovery?.phase,'unprepared');
     const missing=tables.workflow_jobs.findIndex(j=>j.order_id===nativeId&&j.logical_key==='pose-12'),removed=tables.workflow_jobs.splice(missing,1)[0];
     await assert.rejects(()=>prepareNativeW2ARetry({orderId:nativeId,executionId:'4242',updatedAt:nativeRow.updated_at},'fixture-admin'),/complete frozen pose worklist/);tables.workflow_jobs.push(removed);
+    // A provider refusal happens before any QA or publication for this pose.
+    // Run the actual recovery and claim routes in an isolated copy of the fixture.
+    {
+      const original={...tables};
+      Object.assign(tables,structuredClone(original));
+      const held=tables.orders.find(o=>o.id===nativeRow.id)!;
+      const failed=tables.workflow_jobs.find(j=>j.order_id===nativeId && j.logical_key==='pose-09')!;
+      const prior=tables.workflow_job_attempts.find(a=>a.job_id===failed.id)!;
+      const message='Service unavailable - try again later or consider setting this node to retry automatically (in the node settings)';
+      Object.assign(failed,{status:'failed',max_attempts:5,external_provider:'gemini',last_error:{message},result_snapshot:{},completed_at:null});
+      Object.assign(prior,{status:'failed',error_message:message});
+      const saved=structuredClone(root), result=saved.data.resultData;
+      const stopped=nativeItems.find((x:any)=>x.poseNumber===9);
+      saved.data.executionData.nodeExecutionStack[0].data.main[0][0].json=stopped;
+      result.error.description=message+' [line 3]';
+      result.runData['Expand to N Poses']=[{data:{main:[nativeItems.map((json:any)=>({json}))]}}];
+      executions.set('4242',saved);
+      const scope=()=>({orderId:nativeId,executionId:'4242',updatedAt:held.updated_at});
+      const prepare=()=>prepareNativeW2ARetry(scope(),'fixture-admin');
+      failed.last_error.message='Timeout';
+      await assert.rejects(prepare);failed.last_error.message=message;
+      prior.status='running';await assert.rejects(prepare,/attempt history/);prior.status='failed';
+      const prep=await prepare();assert.equal(prep.nextPose,9);
+      assert.equal(failed.status,'failed');assert.equal(prior.status,'failed');
+      const {proveNativeRetrySource}=await import('../src/lib/w2a-native-retry');
+      const sparse=structuredClone(saved);
+      sparse.data.resultData.runData['Expand to N Poses'][0].data.main[0].splice(4,1);
+      const subset=tables.workflow_jobs.filter(j=>j.order_id===nativeId && j.logical_key!=='pose-04');
+      const proof=proveNativeRetrySource(held,sparse,subset as any);
+      const partial=structuredClone(held); Object.assign(partial.product_info[NATIVE_RETRY_KEY],proof);
+      const plan=inspectNativeW2ARecovery(partial,failure,subset as any);
+      assert.deepEqual(plan.retainedPoses,[0,1,2,3,5,6,7,8]);assert.deepEqual(plan.remainingPoses,[9,10,11,12]);
+      assert.throws(()=>proveNativeRetrySource(held,sparse,subset.slice(1) as any));
+      const dispatch=()=>dispatchNativeW2ARetry(scope(),'fixture-admin');
+      prior.error_message='changed';await assert.rejects(dispatch);prior.error_message=message;
+      await dispatch();await assert.rejects(dispatch);
+      executions.set('5252',{...saved,id:'5252',status:'running',retryOf:'4242',startedAt:'2026-11-16T06:00:00.000Z'});
+      const send=(item:any)=>pose(request('/api/internal/w2a/build-pose-input',wire(1,{...item,workflowNativeParentExecutionId:'5252'})));
+      assert.equal((await send(nativeItems[0])).status,409);
+      const response=await send(stopped);
+      assert.equal(response.status,200,await response.clone().text());
+      const out=await response.json();
+      assert.equal(out.workflowAttempt,2);assert.equal(out.workflowJobId,failed.id);
+      assert.equal(prior.status,'failed');assert.equal((await send(stopped)).status,409);
+      assert.equal((await send(nativeItems.find((x:any)=>x.poseNumber===10))).status,200);
+      assert.deepEqual(tables.workflow_jobs.filter(j=>j.order_id===nativeId&&Number(j.logical_key.slice(-2))<9),retainedJobs);
+      Object.assign(tables,original);executions.set('4242',root);executions.delete('5252');
+    }
     const preparedNative=await prepareNativeW2ARetry({orderId:nativeId,executionId:'4242',updatedAt:nativeRow.updated_at},'fixture-admin');assert(preparedNative.prepared);assert.equal(nativeRow.execution_status,'error_requires_manual_review');
     const nativeStatus=inspectNativeW2ARecovery(nativeRow,failure,tables.workflow_jobs.filter(j=>j.order_id===nativeId) as any);
     assert.equal(nativeStatus.phase,'prepared');assert.equal(nativeStatus.canResume,true);

@@ -111,6 +111,45 @@ async function main(): Promise<void> {
   const w2bTopLevelWorkflow = readWorkflow(w2bTopLevelWorkflowPath);
   const w2aWorkflow = readWorkflow(w2aWorkflowPath);
   const w2aSw0Workflow = readWorkflow(w2aSw0WorkflowPath);
+  const qaGraph=readWorkflow(path.join(repoRoot,'docs/n8n-workflow-files/sibling-orders/sibling-order-n8n-workflows/SIBLING - w2A-SW2-Pose_and_Style_QA.json'));
+  for (const [graph,label,request,bodyKey] of [
+    [w2aSw0Workflow,'Base generation','Generate Custom Base Character1','requestBody'],
+    [w2aSw0Workflow,'Base QA','Verify Base Face (Gemini)','baseFaceQaRequest'],
+    [w2aWorkflow,'Pose generation','Generate Character in Pose','requestBody'],
+    [qaGraph,'Pose QA','HTTP: Pose QA (Gemini)','qaRequestBody'],
+    [qaGraph,'Style QA','HTTP: Style QA (Gemini)','qaRequestBody'],
+  ] as const) {
+    const pose=graph===w2aWorkflow;
+    const original={correlationId:'fixture',providerStartedAt:Date.now(),[bodyKey]:{image:'fixture'}};
+    const originalItems=()=>[{json:original}];
+    const decide=new Function('$json','$runIndex','$items',getCode(graph,label+' - Check Gemini availability'));
+    const restore=new Function('$items',getCode(graph,label+' - Restore Gemini request'));
+    const temporary={error:{message:'Service unavailable - try again later',description:'This model is currently experiencing high demand.'}};
+    for(const [attempt,delay] of [10,25,50].entries()) {
+      strictAssert.equal(decide(temporary,attempt,originalItems).json.retrySeconds,delay);
+      strictAssert.equal(decide({error:{httpCode:429}},attempt,originalItems).json.retrySeconds,delay);
+      strictAssert.equal(restore(originalItems).json,original);
+    }
+    strictAssert.throws(()=>restore(()=>[]));
+    for (const error of [{message:'timeout'}, {httpCode:403}, {httpCode:429,message:'daily limit'}, {message:'payment required'},
+        {httpCode:503,message:'socket aborted'},{httpCode:503,headers:{'retry-after':'300'}},{message:'ambiguous response'},temporary.error]) {
+      const invoke=()=>decide({error},error===temporary.error?3:0,originalItems);
+      if(pose)strictAssert.equal(invoke().json.retrySeconds,0);else strictAssert.throws(invoke);
+    }
+    const edges=(key:string,branch=0)=>(graph.connections?.[key] as any).main[branch].map((e:any)=>e.node);
+    const start=label+' - Check Gemini availability',wait=label+' - Wait before retry';
+    strictAssert.deepEqual(edges(pose?'IF: Gemini Provider Failed':request,pose?0:1),[start]);
+    if(pose){
+      strictAssert.equal(decide(temporary,0,()=>[{json:{...original,providerStartedAt:Date.now()-180000}}]).json.retrySeconds,0);
+      strictAssert.deepEqual(edges(start),[label+' - Retry temporary refusal?']);
+      strictAssert.deepEqual(edges(label+' - Retry temporary refusal?',1),['Log Workflow Job Failed']);
+    }
+    strictAssert.deepEqual(edges(pose?label+' - Retry temporary refusal?':start),[wait]);
+    strictAssert.equal(getNode(graph,wait).type,'n8n-nodes-base.wait');
+    strictAssert.deepEqual(edges(wait),[label+' - Restore Gemini request']);
+    strictAssert.deepEqual(edges(label+' - Restore Gemini request'),[request]);
+  }
+
   const w2bWorkflow = readWorkflow(w2bWorkflowPath);
   const w3Workflow = readWorkflow(w3WorkflowPath);
   const siblingW11Workflow = readWorkflow(siblingW11WorkflowPath);
@@ -329,7 +368,7 @@ async function main(): Promise<void> {
     "Repo-centric W2A SW0 request builder should trust the repo-owned prompt contract instead of rebuilding the large inline prompt block",
   );
   assert(
-    !w2aSw0GenerateNode.onError &&
+    w2aSw0GenerateNode.onError === "continueErrorOutput" &&
       !w2aSw0ExtractNode.onError &&
       w2aSw0UploadNode.type === "n8n-nodes-base.s3" &&
       JSON.stringify(w2aSw0UploadNode.parameters).includes("$json.__meta.storageKey"),
@@ -681,7 +720,7 @@ async function main(): Promise<void> {
     w2aMockConnections.includes("Log Workflow Job Submit") &&
       w2aGenerateConnections.includes("Preserve Gemini Context") &&
       w2aPreserveGeminiConnections.includes("IF: Gemini Provider Failed") &&
-      w2aGeminiIfConnections.includes("Log Workflow Job Failed") &&
+      w2aGeminiIfConnections.includes("Pose generation - Check Gemini availability") &&
       w2aGeminiIfConnections.includes("Log Workflow Job Submit") &&
       w2aExtractConnections.includes("IF: Extract Generated Image Failed") &&
       w2aExtractFailureIfConnections.includes("Log Workflow Job Extract Failure") &&
