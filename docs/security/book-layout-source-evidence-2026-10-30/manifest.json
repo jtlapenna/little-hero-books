@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "9cddc7cc2dacd5d5c88b789020fea782d6cbbcb311c0da96c93d2920486b6d1e",
+  "sourceSnapshotSha256": "13d9936f964a629ae99e75686a61151c459327df7ceb94bdaf89167da6c0e90c",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -1048,12 +1048,12 @@
     {
       "path": "back-end/scripts/test-w2-http-handoff.ts",
       "kind": "source",
-      "sha256": "bd5e14dfda777445e3d62eb6749d3a380874784c1fa807099b650af0e0124306"
+      "sha256": "5fbe46420c7cfbbb654d2ca12ca074dfd19f4725efb634caa95ff1e5b5c26fbe"
     },
     {
       "path": "back-end/scripts/test-w2-workflow-contracts.ts",
       "kind": "source",
-      "sha256": "ac44d1de8bf9f66a6d8d52c65055b1d6bbc683f5d01b1708e51dc1d933a564a1"
+      "sha256": "d218c4e026972f410e8f86bdca4b43f4875126ae6ffac2aff31b52b17624e4b8"
     },
     {
       "path": "back-end/scripts/test-w2a-base-input.ts",
@@ -1063,7 +1063,7 @@
     {
       "path": "back-end/scripts/test-w2a-failure-recovery.ts",
       "kind": "source",
-      "sha256": "6e50cb948336548bb7b29efe4a2876cfdfa0631c7a7d4940d3c3bfcb8b014408"
+      "sha256": "9e0c182f7bd461677812092fe8701839d11eb621be599c80709d94cde53028b2"
     },
     {
       "path": "back-end/scripts/test-w2a-frozen-generation-input.ts",
@@ -1478,7 +1478,7 @@
     {
       "path": "back-end/src/components/workflow/w2a-recovery.tsx",
       "kind": "source",
-      "sha256": "7793314fe7ccf948987f876278146ee4e480eb79e9785c66a33a7420fd7db8c1"
+      "sha256": "c6cfaee08e188363ce40e94f4e598a483443f40c37c9350f1a618a6a44ffdfb2"
     },
     {
       "path": "back-end/src/lib/access-boundary.ts",
@@ -1983,7 +1983,7 @@
     {
       "path": "back-end/src/lib/w2a-native-retry.ts",
       "kind": "source",
-      "sha256": "457e64fb9509a649ab18b797fe476d918db214a61a94cb449be4c7368f227aeb"
+      "sha256": "4b6e2106c809af3c94fdfeb02aa8dc7430cc4d4cc5ffe3152a871bb065947dc9"
     },
     {
       "path": "back-end/src/lib/w2a-parent-claim.ts",
@@ -2028,7 +2028,7 @@
     {
       "path": "back-end/src/lib/workflow-jobs/repository.ts",
       "kind": "source",
-      "sha256": "ec72e0771d9dc6dd0f9550e30144ff5ca0b65f35757c3cebb20831b31f02fe63"
+      "sha256": "393a9535185eb24345b376966bf1c54b45662d0ec419f3cf4f996f2c7be9fb2e"
     },
     {
       "path": "back-end/src/lib/workflow-jobs/types.ts",
@@ -2038,7 +2038,7 @@
     {
       "path": "back-end/src/lib/workflow-jobs/w2a-pose-jobs.ts",
       "kind": "source",
-      "sha256": "2c78d2a2b0ee99c1cfa5e4be761e71153663e0e8807a2e120c091a181b85e5df"
+      "sha256": "067dcc2e2eae5ecf27b1e699007e7d8c9248e59d3f98953b53aec53ce795f914"
     },
     {
       "path": "back-end/src/lib/workflow-jobs/w2b-pose-jobs.ts",
@@ -2103,7 +2103,7 @@
     {
       "path": "docs/admin-workflow-recovery.md",
       "kind": "evidence",
-      "sha256": "4a24424c30ab0fc58cab3fbaa8bd3355f1eb435b7e102f3187ab90286033da44"
+      "sha256": "90ac7493d1853c8d4856c83c3d5d69f7dbb0fd5e33c1e0312d171b87a55f4803"
     },
     {
       "path": "docs/database/migration-activate-book-config-version.sql",
@@ -2178,12 +2178,12 @@
     {
       "path": "docs/n8n-workflow-files/repo-centric/workflows/w2A-SW0-Base_Character_Generation.repo-centric.json",
       "kind": "source",
-      "sha256": "9276a1fb80162d6cf520c60b824e9ca3b13eb09b6bd4959665caec6a25aae7d1"
+      "sha256": "e65992f50fb8ed2f52a13f857e74755d37dc028b11829d6c621610f61b5813be"
     },
     {
       "path": "docs/n8n-workflow-files/repo-centric/workflows/w2A-SW1-Pose_Generation.repo-centric.json",
       "kind": "source",
-      "sha256": "d40ffb65b37a4c158c7ddca62125dc023a319298795267d8d69b66ec8827c092"
+      "sha256": "9e77bcab2583bc2320dff31a2758d03b241ae3688f8b7983cd7b2a057925371e"
     },
     {
       "path": "docs/n8n-workflow-files/repo-centric/workflows/w2A-SW3-Upload.repo-centric.json",
