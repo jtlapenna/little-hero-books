@@ -137,6 +137,9 @@ export function runWebsiteNotifications(db: SupabaseClient, checkOnly: boolean) 
 
 async function runQueue(db: SupabaseClient, checkOnly: boolean, channel: 'amazon' | 'd2c') {
   const website = channel === 'd2c';
+  // PDF validation can take 10–15s. Leave time to persist the current order and
+  // hand off the rest to the next oldest-first run before the hard timeout.
+  const startBy = Date.now() + 25_000;
   const signal = AbortSignal.timeout(45_000);
   const summary = { checkOnly, checked: 0, delivered: 0, review: 0, errors: 0, skipped: 0 };
   const config = getAmazonSpApiConfig();
@@ -166,7 +169,7 @@ async function runQueue(db: SupabaseClient, checkOnly: boolean, channel: 'amazon
   }
   const delivery = gelatoNotificationRuntime(signal, db);
   for (const candidate of queue.values()) {
-    if (signal.aborted || summary.checked + summary.errors >= 6) break;
+    if (signal.aborted || Date.now() >= startBy || summary.checked + summary.errors >= 6) break;
     try {
       const sync = website ? syncWebsiteBook : syncAmazonBook;
       const result = await sync(candidate, checkOnly, signal, {

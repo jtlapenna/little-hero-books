@@ -2,7 +2,7 @@
   "schema": "lhl.book-layout-source-overlay@1",
   "parent": "docs/security/lhl-cron-source-evidence-2026-10-23",
   "parentManifestSha256": "633b9524f1c35616d2b8684f8808e5e8a5c022260f19197fffd2a6d06462e749",
-  "sourceSnapshotSha256": "13d9936f964a629ae99e75686a61151c459327df7ceb94bdaf89167da6c0e90c",
+  "sourceSnapshotSha256": "a9feff466a8ac4745ab521e1a7ebb3a78e3568e2d944da916ad2e74ad9555b68",
   "preparedAgainstHead": "8b2d8a110ad6ca9a59caad9977873a91f8e00bd4",
   "phaseCandidateBindingSha256": "e8dbf9edaaa377fbccf48794b75ec9e82e48deb8ddf670386cfd336e34e64941",
   "canInstall": false,
@@ -848,7 +848,7 @@
     {
       "path": "back-end/scripts/test-gelato-lifecycle.ts",
       "kind": "source",
-      "sha256": "07e72389e5a83bc0994ffb2c7085102f871d327c259809fdfb028eb344d3651a"
+      "sha256": "476056d5826127f8c3709c09761b82eed97490bdfc50761f40d7e28aba08dfe1"
     },
     {
       "path": "back-end/scripts/test-gelato-local-journey.ts",
@@ -1423,7 +1423,7 @@
     {
       "path": "back-end/src/components/stages/gelato-stage.tsx",
       "kind": "source",
-      "sha256": "b9bd959d09921c11accd4912bf4c78276478d34b573df11d849b2b22c7b98d09"
+      "sha256": "8ff20f66a01cdeb257b1a29d829c697cd071a46daf7f059d3a5654fc85e60d43"
     },
     {
       "path": "back-end/src/components/stages/post-bria-stage.tsx",
@@ -1668,7 +1668,7 @@
     {
       "path": "back-end/src/lib/books/gelato-lifecycle.ts",
       "kind": "source",
-      "sha256": "3689f4abb31d8a8c59b53b7644a3c531a6783a2d8048ddeeab56b9b96218f488"
+      "sha256": "bb676d2c141d082dac87ca226218c6edababdfd8bf6be52bd8a587ab1213f2ec"
     },
     {
       "path": "back-end/src/lib/books/gelato-native-queue.ts",

@@ -130,6 +130,21 @@ export async function refreshGelatoSubmission(submissionId: string, dependencies
   let results: ReturnType<typeof buildGelatoLifecycleResults>;
   const releasedServices = new Set(Object.values(saved.config.shipmentMethodPolicy.tiers)
     .flatMap(rule => rule.kind === 'uid' && /^(usps|ups)_/.test(rule.uid) ? [rule.uid] : []));
+  // A dashboard release can use a UPS Ground option outside our default tiers.
+  // Trust it only for a converted order and only from this submission's original quote.
+  const quote = saved.monetaryQuote;
+  if (quote?.quoteId && quote.quoteId === context.submission.quote_id &&
+      quote.requestFingerprint && quote.requestFingerprint === context.submission.quote_request_fingerprint &&
+      quote.selectedShipmentMethodUid === saved.request.shipmentMethodUid &&
+      quote.currency === saved.request.currency && releasedServices.has(saved.request.shipmentMethodUid) &&
+      [...releasedServices].some(uid => uid.startsWith('ups_'))) {
+    for (const option of quote.shippingOptions) {
+      if (option.currency === quote.currency &&
+          ['ups_ground_residential', 'ups_ground_commercial'].includes(option.shipmentMethodUid)) {
+        releasedServices.add(option.shipmentMethodUid);
+      }
+    }
+  }
   try { const graph = await validateGelatoConnectedOrdersWithFiles(await loadGelatoConnectedOrders(context.providerOrders.map((entry) => entry.provider_order_id), dependencies.get ?? getGelatoOrder), saved.request, (reference, url, expected) => { const members = context.members.filter((member) => member.item_reference_id === reference); if (members.length !== 1 || !dependencies.verifyStoredFile) return Promise.resolve(false); return dependencies.verifyStoredFile(members[0], url, expected); }, false, releasedServices); results = buildGelatoLifecycleResults(context, graph); }
   catch (error) {
     await dependencies.store.transition('hold_gelato_provider_refresh', { p_submission_id: submissionId, p_expected: expected, p_reason: 'provider_refresh_requires_review' });
