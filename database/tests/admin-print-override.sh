@@ -25,6 +25,7 @@ CREATE TABLE preview_tokens(id integer,order_id text,order_row_id integer,create
 CREATE TABLE notification_logs(order_id text,preview_token_id integer,status text,notification_type text,recipient text);
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO service_role;
 \i ../20261215221600_admin_print_override.sql
+\i ../20261217043500_admin_print_override_w4_target.sql
 SET ROLE service_role;
 INSERT INTO orders(id,"orderId",amazon_order_id) VALUES (1,'A','A');
 DO $$ DECLARE v timestamp := '2026-12-13'; BEGIN
@@ -41,7 +42,13 @@ DO $$ DECLARE v timestamp := '2026-12-13'; BEGIN
   ASSERT NOT queue_admin_print_override(1,'A',v,'admin');
   UPDATE orders SET customer_approval_status='pending',customer_approval_approved_at=null,print_submission_id=gen_random_uuid();
   ASSERT NOT queue_admin_print_override(1,'A',v,'admin');
-  UPDATE orders SET print_submission_id=null;
+  UPDATE orders SET print_submission_id=null,next_workflow='3';
+  ASSERT NOT queue_admin_print_override(1,'A',v,'admin');
+  UPDATE orders SET next_workflow='4',execution_status='ready_for_processing';
+  ASSERT NOT queue_admin_print_override(1,'A',v,'admin');
+  UPDATE orders SET execution_status='done',current_workflow='4';
+  ASSERT NOT queue_admin_print_override(1,'A',v,'admin');
+  UPDATE orders SET current_workflow=null;
   ASSERT NOT EXISTS (SELECT FROM audit_logs);
   ASSERT queue_admin_print_override(1,'A',v,'admin');
   ASSERT NOT queue_admin_print_override(1,'A',v,'admin');
@@ -49,4 +56,10 @@ DO $$ DECLARE v timestamp := '2026-12-13'; BEGIN
   ASSERT EXISTS (SELECT FROM orders WHERE customer_approval_status='admin_override' AND NOT customer_approval_required
     AND customer_approval_approved_at IS NULL AND next_workflow='4' AND execution_status='ready_for_processing' AND print_submission_id IS NULL);
   ASSERT NOT EXISTS (SELECT FROM preview_tokens WHERE used_at IS NOT NULL);
+  INSERT INTO orders(id,"orderId",amazon_order_id) VALUES (2,'B','B');
+  INSERT INTO preview_tokens(id,order_id,order_row_id) VALUES (2,'B',2);
+  INSERT INTO notification_logs VALUES ('B',2,'sent','amazon_message','amazon:B');
+  ASSERT queue_admin_print_override(2,'B',v,'admin');
+  ASSERT NOT queue_admin_print_override(2,'B',v,'admin');
+  ASSERT (SELECT count(*) FROM audit_logs WHERE order_id=2)=1;
 END $$;
