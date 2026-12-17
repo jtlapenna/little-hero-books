@@ -16,6 +16,7 @@ export function GelatoStage(props: { order: Order; onRefresh: () => Promise<void
 }
 function ScopedGelatoStage({ order, onRefresh }: { order: Order; onRefresh: () => Promise<void> }) {
   const [details, setDetails] = useState<Inspection | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -45,9 +46,12 @@ function ScopedGelatoStage({ order, onRefresh }: { order: Order; onRefresh: () =
     try {
       if (action !== 'reload') {
         const response = await fetch('/api/admin/gelato-print', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: order.orderId, action }) });
-        if (!response.ok) throw new Error('Gelato update was not confirmed. Reload details before retrying.');
+        if (!response.ok) throw new Error(action === 'refresh'
+          ? 'Could not verify the latest Gelato status. Check the existing order in Gelato before taking action. Do not create another draft.'
+          : 'Gelato update was not confirmed. Reload details before retrying.');
         const result = await response.json();
         if (controller.signal.aborted) return;
+        if (action === 'refresh') setRefreshFailed(false);
         if (action === 'cancel') {
           setCancelResults(result.providerOrders ?? []);
           resultMessage = result.canceled ? 'All connected print orders are confirmed canceled.' : 'Cancellation is incomplete or unconfirmed. Review each order below.';
@@ -63,9 +67,16 @@ function ScopedGelatoStage({ order, onRefresh }: { order: Order; onRefresh: () =
       await onRefresh();
       if (controller.signal.aborted) return;
       setMessage(resultMessage || (action === 'reload' ? 'Details reloaded.' : 'Gelato details updated.'));
-    } catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Print update failed.'); }
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        if (action === 'refresh') setRefreshFailed(true);
+        setError(failure instanceof Error ? failure.message : 'Print update failed.');
+      }
+    }
     finally { inFlight.current = false; if (!controller.signal.aborted) setBusy(false); }
   }
+  const unverified = refreshFailed || order.gelatoActionReason === 'provider_refresh_requires_review' ||
+    details?.orders.some(entry => entry.actionReason === 'provider_refresh_requires_review');
   const tracking = order.gelatoTracking ?? [];
   const notices = details?.notifications?.filter(n => !details.amazonTracking || !n.notification_type.startsWith('amazon-shipped:')) ?? [];
   return <section className="space-y-5 text-gray-900" aria-label="Gelato print status">
@@ -92,9 +103,11 @@ function ScopedGelatoStage({ order, onRefresh }: { order: Order; onRefresh: () =
     {details?.releaseAttempt?.attempted && <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{details.releaseAttempt.state === 'converted' ? 'Print release was confirmed. Refresh Gelato status to see the latest fulfillment progress.' : 'A print release is already recorded. Refresh Gelato status to confirm its outcome. Another release is blocked.'}</p>}
     {order.gelatoOrderType === 'draft' && !details?.releaseAttempt?.attempted && (
       <div className="space-y-2 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
-        <h3 className="font-semibold">Draft held for review</h3>
+        <h3 className="font-semibold">{unverified ? 'Last saved status was draft' : 'Draft held for review'}</h3>
         {order.isWorkflowTest ? <p>Review the saved test draft before authorizing fulfillment.</p> : <>
-          <p>W4 prepared the book. Check the existing order in Gelato before approving payment and printing.</p>
+          <p>{unverified
+            ? 'The book may already be printing. Check the existing order in Gelato, then refresh its status here.'
+            : 'W4 prepared the book. Check the existing order in Gelato before approving payment and printing.'}</p>
           {details?.reference && <p className="break-all">Order reference <strong className="select-all">{details.reference}</strong></p>}
           <a className="inline-flex min-h-11 items-center font-semibold underline" href="https://dashboard.gelato.com/orders/list" target="_blank" rel="noopener noreferrer">Open Gelato Orders ↗</a>
         </>}
@@ -121,7 +134,7 @@ function ScopedGelatoStage({ order, onRefresh }: { order: Order; onRefresh: () =
       {entry.actionReason && entry.actionReason !== 'awaiting_draft_review' && <p className="mt-2 text-sm text-amber-800">Provider state needs review. Refresh before taking further action.</p>}
     </div>)}
     {details && details.items.length > 1 && <div><h3 className="text-sm font-medium">Books in this submission</h3><ul className="mt-2 space-y-2 text-sm">
-      {details.items.map((item) => <li key={item.orderId} className="flex flex-wrap justify-between gap-2">{item.active !== false ? <a className="break-all text-blue-700 underline" href={`/orders/${encodeURIComponent(item.orderId)}`}>{item.orderId}</a> : <span className="break-all">{item.orderId} (archived)</span>}<span>{item.actionReason && item.actionReason !== 'awaiting_draft_review' ? 'Needs review' : item.status === 'draft' ? 'Draft awaiting review' : item.status ?? 'Awaiting provider'}</span></li>)}
+      {details.items.map((item) => <li key={item.orderId} className="flex flex-wrap justify-between gap-2">{item.active !== false ? <a className="break-all text-blue-700 underline" href={`/orders/${encodeURIComponent(item.orderId)}`}>{item.orderId}</a> : <span className="break-all">{item.orderId} (archived)</span>}<span>{item.actionReason && item.actionReason !== 'awaiting_draft_review' ? 'Needs review' : item.status === 'draft' ? (unverified ? 'Last saved as draft' : 'Draft awaiting review') : item.status ?? 'Awaiting provider'}</span></li>)}
     </ul></div>}
     {notices.length > 0 && <div><h3 className="text-sm font-medium">Customer notifications</h3><ul className="mt-2 space-y-2 text-sm">
       {notices.map((notification) => <li key={notification.id}>{notification.notification_type.startsWith('notification-review:') ? 'Notification review' : notification.notification_type.includes('shipped') ? 'Shipping notice' : 'Printing notice'}: {notification.delivery_state === 'delivered' ? 'Sent' : notification.delivery_state === 'suppressed' ? 'Skipped after status changed' : ['held', 'ambiguous'].includes(notification.delivery_state) ? 'Needs delivery review' : 'Not sent'}</li>)}

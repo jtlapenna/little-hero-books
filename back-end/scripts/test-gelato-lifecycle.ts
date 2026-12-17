@@ -131,6 +131,29 @@ async function main() {
   assert.equal((await refreshGelatoSubmission(draftContext.submission.id, { store: serviceStore, get: async () => expedited })).needsAttention, false);
   assert.equal(applied[0].snapshot.shipment?.shipmentMethodUid, 'ups_2_day');
   assert.throws(() => validateGelatoConnectedOrders([expedited], snapshot.request as Parameters<typeof validateGelatoConnectedOrders>[1]), /request identity/);
+  // A paid dashboard conversion can move to either quoted UPS Ground route.
+  for (const uid of ['ups_ground_residential', 'ups_ground_commercial']) {
+    const ground = { ...otherService, shipment: { shipmentMethodUid: uid, packages: [] } };
+    const quote = { version: 1, quoteId: 'q1', requestFingerprint: 'fp1', quotedAt: draft.updatedAt,
+      selectedShipmentMethodUid: snapshot.request.shipmentMethodUid, currency: 'USD',
+      products: [{ itemReferenceId: item.itemReferenceId, productUid: item.productUid, quantity: 1, price: '12', currency: 'USD' }],
+      shippingOptions: [{ shipmentMethodUid: uid, price: '5', initialPrice: null, currency: 'USD', name: null, type: null,
+        minDeliveryDate: null, maxDeliveryDate: null, numberOfParcels: 1 }] };
+    const submission = { ...draftContext.submission, quote_id: quote.quoteId, quote_request_fingerprint: quote.requestFingerprint,
+      request_snapshot: { ...snapshot, monetaryQuote: quote } };
+    const refresh = (order: typeof otherService, saved: GelatoSubmissionContext['submission'] = submission) =>
+      refreshGelatoSubmission(submission.id, { store: { ...serviceStore, load: async () => ({ ...draftContext, submission: saved }) }, get: async () => order });
+    assert.equal((await refresh(ground)).needsAttention, false);
+    assert.deepEqual([applied[0].status, applied[0].actionReason, applied[0].snapshot.shipment?.shipmentMethodUid], ['in_production', null, uid]);
+    for (const invalid of [draftContext.submission, { ...submission, quote_id: 'unrelated' },
+      { ...submission, quote_request_fingerprint: 'wrong' },
+      { ...submission, request_snapshot: { ...snapshot, monetaryQuote: { ...quote, shippingOptions: [] } } }]) {
+      await assert.rejects(refresh(ground, invalid), /valid provider snapshot/);
+    }
+    await assert.rejects(refresh({ ...draft, shipment: ground.shipment }), /valid provider snapshot/);
+    await assert.rejects(refresh({ ...ground, shippingAddress: { ...ground.shippingAddress, postCode: '00000' } }), /valid provider snapshot/);
+    await assert.rejects(refresh({ ...ground, items: [{ ...ground.items[0], files: [{ type: 'default', url: 'https://files.example.test/other.pdf' }] }] }), /valid provider snapshot/);
+  }
   for (const refused of [
     { ...draft, shipment: expedited.shipment },
     { ...expedited, shippingAddress: { ...expedited.shippingAddress, postCode: '00000' } },
